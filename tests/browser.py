@@ -105,6 +105,8 @@ with sync_playwright() as pw:
             }
           }
         }""")
+        page.evaluate("selectTable('waterSteam', null, false, 'chart')")
+        assert page.locator('#plot polyline').count()==2, 'steam curve must break at boiling'
         assert not errors,errors
         if w<500:
             page.locator('#menu').click()

@@ -1,4 +1,4 @@
-const palette = ['#079789', '#4a85d5', '#d48725', '#9562ce', '#db5671', '#4b9b41', '#827e6f']
+const palette = ['#079789', '#4a85d5', '#d48725', '#9562ce', '#db5671', '#4b9b41', '#827e6f', '#9a5b3c']
 const compareTables = [
   'liquids',
   'gases',
@@ -15,6 +15,20 @@ const families = {
   ntu: [0, 0.25, 0.5, 0.75, 1],
   wet: [0, 20, 40, 60, 80, 100],
 }
+const CURVE_SAMPLES = 300
+const MIN_BREAK_PIXELS = 12
+const BREAK_SEARCH_STEPS = 30
+// Direct equations are also evaluated between the stored points, so their curves stay smooth.
+function samplePoints(stored, logarithmic) {
+  const steps = grid.evaluate ? Math.ceil(CURVE_SAMPLES / (stored.length - 1)) : 1
+  return stored.flatMap((start, i) => {
+    if (i === stored.length - 1) return [start]
+    const end = stored[i + 1]
+    return Array.from({ length: steps }, (_, j) =>
+      logarithmic ? start * (end / start) ** (j / steps) : start + ((end - start) * j) / steps,
+    )
+  })
+}
 function drawChart(axisName, mode) {
   const out = $('#output'),
     id = current.id,
@@ -30,21 +44,24 @@ function drawChart(axisName, mode) {
   mode = mode || (compare ? 'compare' : family ? 'family' : 'single')
   if (mode === 'family' && !family) mode = 'single'
   const logX =
-    (min > 0 && (grid.logAxes?.includes(x) || max / min >= 100)) ||
-    x === 'Re' ||
-    x === 'Bi' ||
-    x === 'lt' ||
-    (x === 'P' && max / min > 100)
+    unitName(x) !== '°C' &&
+    ((min > 0 && (grid.logAxes?.includes(x) || max / min >= 100)) ||
+      x === 'Re' ||
+      x === 'Bi' ||
+      x === 'lt' ||
+      (x === 'P' && max / min > 100))
   const logY =
     property === 'f' ||
     property === 'ff' ||
     (id === 'heisler' && x === 'Fo') ||
-    ['depriester', 'gpdc', 'dragShapes', 'pelletOrders', 'settling'].includes(id) ||
+    ['depriester', 'gpdc', 'dragShapes', 'pelletOrders', 'settling', 'henryPolar'].includes(id) ||
     (id === 'weiszHicks' && x === 'thiele') ||
     (id === 'eqConversion' && property === 'keq')
   const fixed = z ? fields[z][0] + ' = ' + quantity(z, inputs[z]) : ''
   const columns =
-    mode === 'compare' ? [property, ...grid.cols.filter((k) => k !== property)] : [property]
+    mode === 'compare'
+      ? [property, ...grid.cols.filter((k) => k !== property && unitName(k) === unitName(property))]
+      : [property]
   const series =
     mode === 'family'
       ? [inputs[z], ...families[id].filter((n) => n !== inputs[z])].map((n) => ({
@@ -53,22 +70,27 @@ function drawChart(axisName, mode) {
           label: fields[z][1] + ' = ' + quantity(z, n),
         }))
       : columns.map((k) => ({ k, n: inputs[z], label: fields[k][0] }))
-  function evalAt(t, s) {
+  function valuesAt(t, n) {
     try {
-      return chem.lookup(key, z ? { [x]: t, [z]: s.n } : { [x]: t }).values[s.k]
+      return chem.lookup(key, z ? { [x]: t, [z]: n } : { [x]: t }).values
     } catch {
-      return null
+      return {}
     }
   }
+  const evalAt = (t, s) => valuesAt(t, s.n)[s.k] ?? null
+  const points = samplePoints(xs, logX)
+  const rowsByFixedValue = new Map()
   series.forEach((s, i) => {
+    if (!rowsByFixedValue.has(s.n))
+      rowsByFixedValue.set(s.n, points.map((t) => valuesAt(t, s.n)))
     s.color = palette[i % palette.length]
-    s.data = xs.map((t) => evalAt(t, s))
+    s.data = rowsByFixedValue.get(s.n).map((values) => values[s.k] ?? null)
   })
   const ys = series.flatMap((s) => s.data).filter(Number.isFinite)
   if (!ys.length) ys.push(0, 1)
   const w = out.clientWidth,
-    h = w < 530 ? 280 : 330,
-    left = w < 530 ? 66 : 92,
+    h = w < 530 ? 340 : 330,
+    left = w < 530 ? 74 : 92,
     right = w - 30,
     top = 20,
     bottom = h - 55
@@ -120,22 +142,43 @@ function drawChart(axisName, mode) {
     const a = Y(v)
     lines += `<path d="M${left} ${a}H${right}" stroke="var(--line)"/><text x="${left - 9}" y="${a + 4}" text-anchor="end">${tick(v)}</text>`
   }
+  // A jump that does not shrink while its two points close in is a real break, such as a phase change.
+  function isBreak(s, i) {
+    let [start, end] = [points[i - 1], points[i]],
+      [yStart, yEnd] = [s.data[i - 1], s.data[i]]
+    if (!grid.evaluate || yStart === null || yEnd === null) return false
+    const jump = Math.abs(Y(yEnd) - Y(yStart))
+    if (jump < MIN_BREAK_PIXELS) return false
+    for (let step = 0; step < BREAK_SEARCH_STEPS; step++) {
+      const middle = (start + end) / 2,
+        y = evalAt(middle, s)
+      if (y === null) return true
+      if (Math.abs(y - yStart) > Math.abs(y - yEnd)) [end, yEnd] = [middle, y]
+      else [start, yStart] = [middle, y]
+    }
+    return Math.abs(Y(yEnd) - Y(yStart)) > jump / 2
+  }
   function curve(s) {
     const paths = [[]]
-    let prev = null
-    xs.forEach((v, i) => {
+    points.forEach((v, i) => {
       const y = s.data[i]
-      if (y === null || (id === 'lk' && i && Math.abs(Y(y) - Y(prev)) > 120)) paths.push([])
+      if (y === null || (i && isBreak(s, i))) paths.push([])
       if (y !== null) paths.at(-1).push(X(v).toFixed(2) + ',' + Y(y).toFixed(2))
-      prev = y
     })
+    // Repeating the last point keeps a one-point step visible as a dot.
     return paths
+      .filter((path) => path.length)
       .map(
-        (points) =>
-          `<polyline fill="none" stroke="${s.color}" stroke-width="${series[0] === s ? 2.8 : 1.9}" stroke-linejoin="round" points="${points.join(' ')}"/>`,
+        (path) =>
+          `<polyline fill="none" stroke="${s.color}" stroke-width="${series[0] === s ? 2.8 : 1.9}" stroke-linejoin="round" stroke-linecap="round" points="${[...path, path.at(-1)].join(' ')}"/>`,
       )
       .join('')
   }
+  const yName =
+    mode === 'compare'
+      ? unitName(property) || 'Dimensionless'
+      : `${fields[property][0]} (${fields[property][2]})`
+  const yMiddle = (top + bottom) / 2
   const select = (name, label, items, val) =>
     `<select id="${name}" aria-label="${label}">${opts(items, val)}</select>`
   const choices = [['single', 'Single curve']]
@@ -162,10 +205,10 @@ function drawChart(axisName, mode) {
    <button type="button" id="saveSvg">${icon('download', 14)}SVG</button>
    <button type="button" id="savePng">${icon('image', 14)}PNG</button>
  </div></div>
- <div class="legend">${series.map((s) => `<span><i class="dot" style="background:${s.color}"></i>${s.label}</span>`).join('')}${mode !== 'family' && z ? '<small>' + fixed + '</small>' : ''}
- <small>${fields[property][2]}${logY ? ' · log scale' : ''}</small></div>
+ <div class="legend">${series.map((s) => `<span><i class="dot" style="background:${s.color}"></i>${s.label}</span>`).join('')}${mode !== 'family' && z ? '<small>' + fixed + '</small>' : ''}</div>
  <svg id="plot" role="img" aria-label="${fields[property][0]} vs. ${fields[x][0]}" viewBox="0 0 ${w} ${h}" style="cursor:crosshair">
- <g font-size="${w < 520 ? 10 : 12}" fill="currentColor">${lines}
+ <g font-size="${w < 520 ? 11 : 12}" fill="currentColor">${lines}
+ <text x="14" y="${yMiddle}" text-anchor="middle" transform="rotate(-90 14 ${yMiddle})">${yName}${logY ? ' · log scale' : ''}</text>
  <text x="${(left + right) / 2}" y="${h - 10}" text-anchor="middle">${fields[x][0]} (${fields[x][2]})${logX ? ' · log scale' : ''}</text></g>
  ${(id === 'xy' && property === 'y') || (x === 'xi' && property === 'yi') ? '<path d="M' + left + ' ' + Y(0) + 'L' + right + ' ' + Y(100) + '" stroke="currentColor" stroke-dasharray="5 5"/>' : ''}
  ${series.slice().reverse().map(curve).join('')}
