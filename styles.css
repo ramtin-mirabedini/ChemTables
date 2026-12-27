@@ -261,7 +261,11 @@ aside .caps {
 .group {
   margin: 5px 0;
 }
-.group > button,
+.group-row {
+  display: flex;
+  border-radius: 9px;
+}
+.group-row button,
 .links button {
   display: flex;
   justify-content: start;
@@ -314,32 +318,37 @@ aside .caps {
   background: var(--light);
   color: var(--muted);
 }
-.group > button.selected .count {
+.group-row.selected .count {
   background: var(--card);
   color: var(--teal);
 }
-.group > button > svg:last-child {
-  margin-left: 4px;
+.group-row [data-toggle] {
+  flex: none;
+  justify-content: center;
+  width: 36px;
+  padding: 0;
   color: var(--muted);
 }
-.group > button:hover,
+.group-row button:hover,
 .links button:hover,
 #options button:hover,
 .item:hover {
   background: var(--light);
 }
-.group > button[aria-expanded='true'] {
+.group-row.expanded {
   position: sticky;
   top: calc(var(--sidebar-title-height) + var(--filter-height));
   z-index: 1;
   background: var(--card);
 }
-.group > button.selected {
+.group-row.selected {
   background: var(--mint);
+}
+.group-row.selected [data-group] {
   color: var(--teal);
   font-weight: 650;
 }
-.group > button[aria-expanded='true'] > svg:last-child {
+[data-toggle][aria-expanded='true'] svg {
   transform: rotate(180deg);
 }
 .children {
@@ -1551,4 +1560,36 @@ dialog.wide {
     z-index: 2;
     background: var(--light);
   }
+}
+#subjectTools {
+  display: none;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+  margin-top: 20px;
+}
+.subject-page #subjectTools {
+  display: grid;
+}
+.subject-page :is(.inputs, .results, #notes, .banner-actions) {
+  display: none;
+}
+#subjectTools button {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 16px 18px;
+  text-align: left;
+  white-space: normal;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+#subjectTools button:hover {
+  border-color: var(--teal);
+}
+#subjectTools b {
+  font-weight: 620;
+  color: var(--ink);
 }

@@ -371,6 +371,6 @@ let resizeTimer
 window.addEventListener('resize', () => {
   clearTimeout(resizeTimer)
   resizeTimer = setTimeout(() => {
-    if (tab === 'chart' && result) drawChart($('#horizontal')?.value, $('#mode')?.value)
+    if (tab === 'chart' && result && openSubject === null) drawChart($('#horizontal')?.value, $('#mode')?.value)
   }, 120)
 })

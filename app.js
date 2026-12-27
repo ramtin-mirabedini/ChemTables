@@ -70,7 +70,8 @@ let current,
   tab,
   property,
   pageIndex,
-  openGroups = new Set()
+  openGroups = new Set(),
+  openSubject = null
 const all = Object.values(tables)
 const fmt = (x, n = 6) =>
   typeof x === 'string' ? x : Number.isFinite(x) ? Number(x.toPrecision(n)).toString() : '—'
@@ -87,27 +88,29 @@ const coordsText = (obj) =>
   Object.entries(obj)
     .map(([k, v]) => categoryName(k, v) ?? fields[k][1] + ' = ' + quantity(k, v))
     .join('  ·  ')
+const visibleTools = (group) => all.filter((t) => t.group === group && !t.hidden)
 function tree() {
+  const shownGroup = openSubject ?? current.group
   const filterText = ($('#sideFilter')?.value || '').trim().toLowerCase()
   $('#tree').innerHTML = subjects
     .map(([title, img], i) => {
-      const items = all.filter(
-        (t) =>
-          t.group === i &&
-          !t.hidden &&
-          (!filterText || (t.title + ' ' + t.description).toLowerCase().includes(filterText)),
+      const items = visibleTools(i).filter(
+        (t) => !filterText || (t.title + ' ' + t.description).toLowerCase().includes(filterText),
       )
       if (filterText && !items.length) return ''
       const expanded = filterText ? true : openGroups.has(i)
       return `<div class="group">
- <button data-group="${i}" aria-expanded="${expanded}" class="${current.group === i ? 'selected' : ''}">${icon(img, 19)}${title}<span class="count">${items.length}</span>${icon('down', 15)}</button>
+ <div class="group-row ${shownGroup === i ? 'selected' : ''} ${expanded ? 'expanded' : ''}">
+  <button data-group="${i}">${icon(img, 19)}${title}<span class="count">${items.length}</span></button>
+  <button data-toggle="${i}" aria-expanded="${expanded}" aria-label="Show ${title} tools in the sidebar">${icon('down', 15)}</button>
+ </div>
  ${
    expanded
      ? '<div class="children">' +
        items
          .map(
            (t) =>
-             `<button data-id="${t.id}" class="${current === t ? 'active' : ''}">${t.title}</button>`,
+             `<button data-id="${t.id}" class="${openSubject === null && current === t ? 'active' : ''}">${t.title}</button>`,
          )
          .join('') +
        '</div>'
@@ -133,7 +136,32 @@ function mark() {
   $('#save').setAttribute('aria-label', on ? 'Remove from saved' : 'Save table')
   $('#save').title = $('#save').ariaLabel
 }
+function showSubject(group) {
+  const [title] = subjects[group],
+    tools = visibleTools(group)
+  openSubject = group
+  openGroups = new Set([group])
+  $('#subject').textContent = 'Subject'
+  $('h1').textContent = title
+  $('#subtitle').textContent = tools.length + (tools.length === 1 ? ' tool' : ' tools') + ' · Choose one to open it.'
+  document.title = title + ' · ChemTables'
+  $('#subjectTools').innerHTML = tools
+    .map((t) => `<button data-id="${t.id}"><b>${t.title}</b><small>${t.description}</small></button>`)
+    .join('')
+  document.body.classList.add('subject-page')
+  document.body.classList.remove('library')
+  showSubjectDrawing(group)
+  tree()
+  $('aside').scrollTop = 0
+  window.scrollTo(0, 0)
+}
+function closeSubject() {
+  openSubject = null
+  $('#subjectTools').innerHTML = ''
+  document.body.classList.remove('subject-page')
+}
 function selectTable(id, values = null, byPressure = false, showTab = 'results') {
+  closeSubject()
   current = tables[id]
   key = id + (isSat(id) && byPressure ? 'P' : '')
   grid = grids[key]
@@ -159,7 +187,7 @@ function selectTable(id, values = null, byPressure = false, showTab = 'results')
   $('h1').textContent = current.title
   $('#subtitle').textContent = current.description
   document.title = current.title + ' · ChemTables'
-  showSubjectDrawing()
+  showSubjectDrawing(current.group)
   $('#notes').innerHTML =
     `<p>${icon('info', 15)}Data source · ${current.refs.map((s) => link(sources[s])).join(' + ')}${current.note ? ' — ' + current.note : ''}</p>Course reference · ${link([book, url])}`
   if (id === 'local')
@@ -169,8 +197,8 @@ function selectTable(id, values = null, byPressure = false, showTab = 'results')
   calculate(false)
 }
 // Subjects without their own drawing keep the default one from the stylesheet.
-function showSubjectDrawing() {
-  const [, , , , drawing] = subjects[current.group]
+function showSubjectDrawing(group) {
+  const [, , , , drawing] = subjects[group]
   $('#banner').style.setProperty('--subject-image', drawing ? `url("${drawing}")` : '')
 }
 function renderForm() {
@@ -526,10 +554,15 @@ $('#tree').onclick = (e) => {
   const b = e.target.closest('button')
   if (!b) return
   if (b.dataset.id) return go(b.dataset.id)
-  const n = Number(b.dataset.group)
+  if (b.dataset.group) return showSubject(Number(b.dataset.group))
+  const n = Number(b.dataset.toggle)
   if (openGroups.has(n)) openGroups.delete(n)
   else openGroups.add(n)
   tree()
+}
+$('#subjectTools').onclick = (e) => {
+  const b = e.target.closest('button')
+  if (b) go(b.dataset.id)
 }
 $('#menu').onclick = () => {
   document.body.classList.add('library')

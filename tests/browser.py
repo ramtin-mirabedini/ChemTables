@@ -14,6 +14,12 @@ with sync_playwright() as pw:
         page.goto(url)
         assert not errors,errors
         assert '101.418' in page.inner_text('body')
+        if w<500: page.locator('#menu').click()
+        page.locator('[data-group="1"]').click()
+        assert page.inner_text('h1')=='Heat Transfer' and not page.locator('#submit').is_visible()
+        page.locator('#subjectTools [data-id=ntu]').click()
+        assert page.inner_text('h1')=='Heat Exchanger Effectiveness' and page.locator('#submit').is_visible()
+        page.evaluate("selectTable('steam')")
         page.locator('#value0').fill('100.5')
         page.locator('#submit').click()
         assert 'Linear interpolation' in page.inner_text('body')
