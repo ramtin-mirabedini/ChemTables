@@ -80,7 +80,7 @@ python tools/package.py
 
 - **محدوده کاربرد:** ChemTables برای آموزش مهندسی شیمی، حل تمرین‌ها، گزارش‌کارهای آزمایشگاهی و بررسی‌های اولیه مهندسی طراحی شده است. برای طراحی‌های حساس یا نهایی صنعتی، نتایج را با استانداردهای مرجع یا شبیه‌سازهای تخصصی تایید کنید.
 - کد این پروژه تحت [لایسنس MIT](LICENSE) منتشر شده است.
-- تاریخچه تغییرات نسخه‌ها در [CHANGELOG.md](CHANGELOG.md)، پوشش موضوعی در [COVERAGE.md](COVERAGE.md)، مراجع علمی در [REFERENCES.md](REFERENCES.md) و نتایج اعتبارسنجی در [VALIDATION.md](VALIDATION.md) مستند شده‌اند.
-- لایسنس فونت و کتابخانه‌های علمی مرجع در پوشه `assets/` قرار دارد ([Inter SIL OFL](assets/Inter-OFL.txt)، [CoolProp](assets/CoolProp-LICENSE.txt)، [Chemicals](assets/chemicals-LICENSE.txt)، [Fluids](assets/fluids-LICENSE.txt)، [ht](assets/ht-LICENSE.txt)، [Thermo](assets/thermo-LICENSE.txt)، [ChemSep](assets/ChemSep-LICENSE.txt)).
+- تاریخچه تغییرات نسخه‌ها در [CHANGELOG.md](CHANGELOG.md)، پوشش موضوعی در [COVERAGE.md](docs/COVERAGE.md)، مراجع علمی در [REFERENCES.md](docs/REFERENCES.md) و نتایج اعتبارسنجی در [VALIDATION.md](docs/VALIDATION.md) مستند شده‌اند.
+- لایسنس فونت و کتابخانه‌های علمی مرجع در پوشه `assets/licenses/` قرار دارد ([Inter SIL OFL](assets/licenses/Inter-OFL.txt)، [CoolProp](assets/licenses/CoolProp-LICENSE.txt)، [Chemicals](assets/licenses/chemicals-LICENSE.txt)، [Fluids](assets/licenses/fluids-LICENSE.txt)، [ht](assets/licenses/ht-LICENSE.txt)، [Thermo](assets/licenses/thermo-LICENSE.txt)، [ChemSep](assets/licenses/ChemSep-LICENSE.txt)).
 
 </div>

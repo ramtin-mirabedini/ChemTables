@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { lookup, inverse } = require('../engine')
+const { lookup, inverse } = require('../js/engine')
 const approx = (a, b, tol = 1e-8) => assert.ok(Math.abs(a - b) < tol, a + ' vs ' + b)
 test('NTU is evaluated at the input, including a continuous C=1 limit', () => {
   const r = lookup('ntu', { N: 1.234, C: 1 })

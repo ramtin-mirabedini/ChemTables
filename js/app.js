@@ -199,7 +199,9 @@ function selectTable(id, values = null, byPressure = false, showTab = 'results')
 // Subjects without their own drawing keep the default one from the stylesheet.
 function showSubjectDrawing(group) {
   const [, , , , drawing] = subjects[group]
-  $('#banner').style.setProperty('--subject-image', drawing ? `url("${drawing}")` : '')
+  // A full address, because the stylesheet that uses it is in another folder.
+  const image = drawing ? `url("${new URL(drawing, document.baseURI)}")` : ''
+  $('#banner').style.setProperty('--subject-image', image)
 }
 function renderForm() {
   const sat = isSat(current.id)

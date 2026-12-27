@@ -41,6 +41,20 @@ This repository includes `.github/workflows/deploy.yml`:
 2. Under **Settings → Pages**, set **Source** to **GitHub Actions**.
 3. The workflow runs `node --test tests/*.test.js` and publishes the live HTTPS site (automatically enabling offline PWA installation).
 
+## Project layout
+
+| Folder | Contents |
+| --- | --- |
+| `js/` | Page logic, lookup engine, equations and table catalog |
+| `data/` | Generated number grids |
+| `css/` | Styles |
+| `assets/` | Icons, font, drawings and licenses |
+| `docs/` | Coverage, references, validation and screenshots |
+| `tests/` | Numerical and browser tests |
+| `tools/` | Scripts that generate the grids, icons and single-file build |
+
+`index.html`, `manifest.webmanifest` and `service-worker.js` stay at the top level because GitHub Pages and offline mode need them there.
+
 ## Development & Verification
 
 - Run Node numerical tests: `node --test tests/*.test.js`
@@ -60,5 +74,5 @@ Notice a discrepancy against a textbook edition or want to suggest a missing tab
 
 - **Intended Use:** ChemTables is built for chemical engineering education, coursework, lab reports, and preliminary engineering checks. For critical safety or detailed plant design, verify against primary standards, printed reference editions, or licensed process simulators.
 - Code is released under the [MIT License](LICENSE).
-- See [the changelog](CHANGELOG.md), [coverage matrix](COVERAGE.md), [references and scope](REFERENCES.md), and [off-grid validation](VALIDATION.md).
-- Third-party font and upstream dataset licenses are included under `assets/` ([Inter SIL OFL](assets/Inter-OFL.txt), [CoolProp](assets/CoolProp-LICENSE.txt), [Chemicals](assets/chemicals-LICENSE.txt), [Fluids](assets/fluids-LICENSE.txt), [ht](assets/ht-LICENSE.txt), [Thermo](assets/thermo-LICENSE.txt), [ChemSep](assets/ChemSep-LICENSE.txt)).
+- See [the changelog](CHANGELOG.md), [coverage matrix](docs/COVERAGE.md), [references and scope](docs/REFERENCES.md), and [off-grid validation](docs/VALIDATION.md).
+- Third-party font and upstream dataset licenses are included under `assets/licenses/` ([Inter SIL OFL](assets/licenses/Inter-OFL.txt), [CoolProp](assets/licenses/CoolProp-LICENSE.txt), [Chemicals](assets/licenses/chemicals-LICENSE.txt), [Fluids](assets/licenses/fluids-LICENSE.txt), [ht](assets/licenses/ht-LICENSE.txt), [Thermo](assets/licenses/thermo-LICENSE.txt), [ChemSep](assets/licenses/ChemSep-LICENSE.txt)).

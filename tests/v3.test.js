@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
-const { lookup, convert } = require('../engine')
+const { lookup, convert } = require('../js/engine')
 
 const approx = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} vs ${b}`)
 
@@ -192,7 +192,7 @@ test('catalog release binds v3 and hides consolidated duplicates while keeping b
     'grids',
     'library',
     'v3',
-    ['catalog.js', 'release.js'].map((x) => fs.readFileSync(path.join(root, x), 'utf8')).join('\n') +
+    ['catalog.js', 'release.js'].map((x) => fs.readFileSync(path.join(root, 'js', x), 'utf8')).join('\n') +
       '\nreturn {tables,fields,subjects,sources}',
   )(globalThis.grids, globalThis.library, globalThis.v3)
   assert.equal(catalog.tables.lowSteam.hidden, true)

@@ -1,12 +1,12 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { lookup, inverse } = require('../engine')
+const { lookup, inverse } = require('../js/engine')
 const { readFileSync } = require('node:fs')
 const { join } = require('node:path')
 const catalog = new Function(
   'grids',
   'library',
-  ['catalog.js', 'release.js'].map((x) => readFileSync(join(__dirname, '..', x), 'utf8')).join('\n') +
+  ['catalog.js', 'release.js'].map((x) => readFileSync(join(__dirname, '../js', x), 'utf8')).join('\n') +
     '\nreturn {tables,fields,subjects,sources}',
 )(globalThis.grids, globalThis.library)
 test('every release entry has working defaults, field names, sources, ordered axes and rectangular data', () => {

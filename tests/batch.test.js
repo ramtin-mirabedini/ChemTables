@@ -13,14 +13,14 @@ const {
   convert,
   batchToCsv,
   batchToXlsx,
-} = require('../engine.js')
+} = require('../js/engine.js')
 
 const catalog = new Function(
   'grids',
   'library',
   'v3',
   ['catalog.js', 'release.js']
-    .map((x) => readFileSync(join(__dirname, '..', x), 'utf8'))
+    .map((x) => readFileSync(join(__dirname, '../js', x), 'utf8'))
     .join('\n') + '\nreturn { tables, fields }',
 )(globalThis.grids, globalThis.library, globalThis.v3)
 

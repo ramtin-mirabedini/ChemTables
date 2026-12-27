@@ -14,22 +14,23 @@ def read(path):
 html = read("index.html")
 scripts = re.findall(r'<script defer src="([^"]+)"></script>', html)
 assert scripts == [
-    "grids.js",
-    "grids_v3.js",
-    "models.js",
-    "v3.js",
-    "engine.js",
-    "catalog.js",
-    "release.js",
-    "app.js",
-    "chart.js",
+    "data/grids.js",
+    "data/grids_v3.js",
+    "js/models.js",
+    "js/v3.js",
+    "js/engine.js",
+    "js/catalog.js",
+    "js/release.js",
+    "js/app.js",
+    "js/chart.js",
 ]
 html = re.sub(r'<script defer src="[^"]+"></script>', "", html)
 html = html.replace('<link rel="manifest" href="manifest.webmanifest" />\n', "")
 html = html.replace('<link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />\n', "")
-html = html.replace('<link rel="stylesheet" href="styles.css" />', "<style>" + read("styles.css") + "</style>")
+styles = read("css/styles.css").replace("../assets/", "assets/")
+html = html.replace('<link rel="stylesheet" href="css/styles.css" />', "<style>" + styles + "</style>")
 html = html.replace('href="./index.html"', 'href="./ChemTables-v3.html"')
-notices = "\n".join(f.read_text(encoding="utf8") for f in sorted((root / "assets").glob("*.txt")))
+notices = "\n".join(f.read_text(encoding="utf8") for f in sorted((root / "assets/licenses").glob("*.txt")))
 end = "<!-- " + notices.replace("--", "—") + " -->\n" + "".join(
     "<script>\n" + read(p) + "\n</script>\n" for p in scripts
 )
@@ -42,22 +43,18 @@ for asset in ["assets/mark.svg", "assets/vessel.svg", "assets/files/inter-latin-
 (root.parent / "ChemTables-v3.html").write_text(html, encoding="utf-8")
 
 with ZipFile(root.parent / "ChemTables-v3-source.zip", "w", ZIP_DEFLATED) as z:
-    for folder in ["assets", "tools", "tests", "docs", ".github"]:
+    for folder in ["assets", "css", "data", "js", "tools", "tests", "docs", ".github"]:
         for f in (root / folder).rglob("*"):
             if f.is_file() and "__pycache__" not in f.parts:
                 z.write(f, "ChemTables/" + f.relative_to(root).as_posix())
-    for name in scripts + [
+    for name in [
         "index.html",
-        "styles.css",
         "manifest.webmanifest",
         "service-worker.js",
         "LICENSE",
         "README.md",
         "README.fa.md",
         "CHANGELOG.md",
-        "VALIDATION.md",
-        "REFERENCES.md",
-        "COVERAGE.md",
         ".gitignore",
     ]:
         z.write(root / name, "ChemTables/" + name)

@@ -1,7 +1,7 @@
 ;(function (root) {
   if (typeof module !== 'undefined') {
-    require('./grids.js')
-    if (require('fs').existsSync(require('path').join(__dirname, 'grids_v3.js'))) require('./grids_v3.js')
+    require('../data/grids.js')
+    if (require('fs').existsSync(require('path').join(__dirname, '../data/grids_v3.js'))) require('../data/grids_v3.js')
     require('./models.js')
     if (require('fs').existsSync(require('path').join(__dirname, 'v3.js'))) require('./v3.js')
   }

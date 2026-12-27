@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { lookup } = require('../engine.js')
+const { lookup } = require('../js/engine.js')
 const close = (n, expected, tol = 1e-9) =>
   assert.ok(Math.abs(n - expected) <= tol, n + ' vs ' + expected)
 
@@ -40,7 +40,7 @@ test('course tables include thermal, flow, gas, solvent, equilibrium and quality
 })
 
 test('unit conversion preserves the state and handles absolute pressure', () => {
-  const { convert } = require('../engine')
+  const { convert } = require('../js/engine')
   close(convert(212, '°F', '°C'), 100)
   close(convert(100, '°C', 'K'), 373.15)
   close(convert(1, 'atm', 'Pa'), 101325)

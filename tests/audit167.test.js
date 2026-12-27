@@ -2,14 +2,14 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { readFileSync } = require('node:fs')
 const { join } = require('node:path')
-const { lookup } = require('../engine.js')
+const { lookup } = require('../js/engine.js')
 
 const catalog = new Function(
   'grids',
   'library',
   'v3',
   ['catalog.js', 'release.js']
-    .map((x) => readFileSync(join(__dirname, '..', x), 'utf8'))
+    .map((x) => readFileSync(join(__dirname, '../js', x), 'utf8'))
     .join('\n') + '\nreturn { tables, fields, subjects, sources }',
 )(globalThis.grids, globalThis.library, globalThis.v3)
 

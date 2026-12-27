@@ -355,7 +355,7 @@ assert 63.5 < max_t[1] < 66.0 and 28 <= max_t[0] <= 42, max_t
 
 # 8. Ponchon-Savarit Ethanol (1) - Water (2) Enthalpy-Concentration (H-x-y) at 101.325 kPa
 # Extract exact ethanolVLE from existing grids.js so T_bub and y_1 match v2 identically!
-existing_grids = json.loads((ROOT / "grids.js").read_text(encoding="utf8").split("=", 1)[1].rstrip(";\n "))
+existing_grids = json.loads((ROOT / "data/grids.js").read_text(encoding="utf8").split("=", 1)[1].rstrip(";\n "))
 evle = existing_grids["ethanolVLE"]
 e_x_mol = np.array(evle["axes"]["xi"]) / 100.0
 e_t_c = np.array([r[0] for r in evle["rows"]])
@@ -386,7 +386,7 @@ def ponchon_state(wt_pct):
 add_grid("ponchon", {"xWt": list(range(0, 101, 2))}, ponchon_state)
 
 out_text = "Object.assign(globalThis.grids," + json.dumps(grids_v3, ensure_ascii=False, separators=(",", ":")) + ");\n"
-(ROOT / "grids_v3.js").write_text(out_text, encoding="utf8")
+(ROOT / "data/grids_v3.js").write_text(out_text, encoding="utf8")
 print("Generated grids_v3.js:", len(grids_v3), "grids, size =", round(len(out_text) / 1024, 1), "KB")
 print("Acetone-Chloroform azeotrope:", max_t)
 print("Weisz-Hicks sample (phi=1, beta=0.25, gamma=20):", wh_table[(1.0, 0.25, 20.0)])
