@@ -573,7 +573,7 @@
 
   // 6. Water Pool Boiling & Zuber CHF
   fields([
-    ['dTe', 'Excess temperature', 'ΔTe', '°C'],
+    ['dTe', 'Excess temperature', 'ΔTe', 'Δ°C'],
     ['qNuc', 'Nucleate flux (Cu)', 'q″', 'kW/m²'],
     ['qCHF', 'Zuber critical flux', 'q″max', 'MW/m²'],
     ['pctCHF', 'Fraction of CHF', '% CHF', '%'],

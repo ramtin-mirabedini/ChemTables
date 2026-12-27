@@ -838,6 +838,12 @@ $('#batch').onclick = () => {
     return idx >= 0 ? idx : Math.min(fallbackIdx, Math.max(0, headers.length - 1))
   }
 
+  // Prefer the unit written in the column header, then the unit selected in the main form.
+  function columnUnit(header, axisKey, axisIndex) {
+    const base = unitName(axisKey)
+    return chem.unitFromHeader(header, base) ?? ($('#unit' + axisIndex)?.value || base)
+  }
+
   function refreshMapping() {
     $('#batchErr').textContent = ''
     if (!activeRows || !activeRows.length) {
@@ -854,11 +860,11 @@ $('#batch').onclick = () => {
         const mapped = guessColumn(headers, k, i)
         const base = unitName(k)
         const uGroup = grid.categories ? null : chem.units.find((g) => Object.hasOwn(g, base))
-        const curUnit = $('#unit' + i)?.value || base
+        const curUnit = columnUnit(headers[mapped], k, i)
         return `<div>
           <label>${escHtml(fields[k][0])} column
             <select id="bcol-${k}" class="picker">${opts(
-              headers.map((h, ci) => [ci, `${h} (col ${ci + 1})`]),
+              headers.map((h, ci) => [ci, escHtml(`${h} (col ${ci + 1})`)]),
               mapped,
             )}</select>
           </label>
@@ -875,6 +881,13 @@ $('#batch').onclick = () => {
         </div>`
       })
       .join('')
+    axes.forEach((k, i) => {
+      const unitSelect = $(`#bunit-${k}`)
+      if (unitSelect)
+        $(`#bcol-${k}`).onchange = (e) => {
+          unitSelect.value = columnUnit(headers[e.target.value], k, i)
+        }
+    })
   }
 
   $('#batchTemplate').onclick = () => {

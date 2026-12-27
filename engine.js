@@ -72,6 +72,7 @@
   }
   const units = [
     { '°C': [1, 0], K: [1, -273.15], '°F': [5 / 9, -160 / 9] },
+    { 'Δ°C': [1, 0], 'ΔK': [1, 0], 'Δ°F': [5 / 9, 0] },
     {
       kPa: [1, 0],
       bar: [100, 0],
@@ -94,6 +95,15 @@
     const [a, b] = group[from],
       [c, d] = group[to]
     return Number(((n * a + b - d) / c).toPrecision(14))
+  }
+  // Unit written at the end of a column header, such as "T (K)" or "P [bar]". Null when there is none.
+  function unitFromHeader(header, baseUnit) {
+    const group = units.find((g) => Object.hasOwn(g, baseUnit))
+    if (!group) return null
+    const simplify = (text) => String(text).replace(/[\s°Δ]|deg/gi, '').toLowerCase()
+    const name = simplify(header)
+    const written = (unit) => name.endsWith(`(${simplify(unit)})`) || name.endsWith(`[${simplify(unit)}]`)
+    return Object.keys(group).find(written) ?? null
   }
   // Search each continuous interval separately. Never interpolate a root across a phase jump.
   function inverse(id, axis, output, target, fixed) {
@@ -581,6 +591,7 @@
     lookup,
     inverse,
     convert,
+    unitFromHeader,
     units,
     parseNumber,
     parseDelimited,

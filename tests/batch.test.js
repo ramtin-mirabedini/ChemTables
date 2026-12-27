@@ -9,6 +9,8 @@ const {
   parseXlsx,
   buildXlsx,
   runBatch,
+  unitFromHeader,
+  convert,
   batchToCsv,
   batchToXlsx,
 } = require('../engine.js')
@@ -139,4 +141,22 @@ test('batch (5/5): batchToCsv & batchToXlsx export complete results cleanly', as
   assert.equal(round.rows.length, 3)
   assert.equal(round.rows[0][2], 'Status')
   assert.equal(round.rows[1][2], 'OK')
+})
+
+test('batch: the unit is read from the column header', () => {
+  assert.equal(unitFromHeader('T (K)', '°C'), 'K')
+  assert.equal(unitFromHeader('Temperature [degF]', '°C'), '°F')
+  assert.equal(unitFromHeader('Temperature ( F )', '°C'), '°F')
+  assert.equal(unitFromHeader('ΔTe (K)', 'Δ°C'), 'ΔK')
+  assert.equal(unitFromHeader('P [bar]', 'kPa'), 'bar')
+  assert.equal(unitFromHeader('Pressure (mpa)', 'kPa'), 'MPa')
+  assert.equal(unitFromHeader('Temperature (T)', '°C'), null)
+  assert.equal(unitFromHeader('Pressure', 'kPa'), null)
+  assert.equal(unitFromHeader('Re (–)', ''), null)
+})
+
+test('a temperature difference converts without the 273.15 or 32 offset', () => {
+  assert.equal(convert(10, 'Δ°C', 'ΔK'), 10)
+  assert.equal(convert(10, 'Δ°C', 'Δ°F'), 18)
+  assert.equal(convert(18, 'Δ°F', 'Δ°C'), 10)
 })
