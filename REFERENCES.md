@@ -12,12 +12,13 @@ The course readings below guide topic selection. Tables were generated independe
 | Fluid mechanics | Bird, Stewart and Lightfoot, Transport Phenomena, [MIT 10.302, Fall 2004](https://ocw.mit.edu/courses/10-302-transport-processes-fall-2004/pages/syllabus/) |
 | Balances | Felder, Rousseau and Bullard, Elementary Principles of Chemical Processes, 4th ed., [NMSU CHME 102](https://chme.nmsu.edu/academics/courses/chme-102.html) |
 | Unit operations | McCabe, Smith and Harriott, Unit Operations of Chemical Engineering, 7th ed., [PVAMU CHEG 3043](https://www.pvamu.edu/sites/hb2504/courses/Spring%202017/cheg%203043-p03.pdf) |
-| Reaction engineering | Fogler, Elements of Chemical Reaction Engineering, [Michigan reactor examples](https://websites.umich.edu/~elements/5e/17chap/Fogler_Web_Ch17.pdf) |
+| Reaction engineering | Fogler, Elements of Chemical Reaction Engineering, [Michigan reactor examples](https://public.websites.umich.edu/~elements/7e/02chap/summary.html) |
 | Process control | Seborg, Edgar, Mellichamp & Doyle, Process Dynamics and Control; [Michigan Control Tutorials](https://ctms.engin.umich.edu/CTMS/) |
 
 ## Numerical provenance (v1–v3)
 
-- [CoolProp 8.1.0](https://coolprop.org/coolprop/HighLevelAPI.html) supplies pure-fluid and dry-air states, transport properties, incompressible solutions (`INCOMP::`), and pure-component vapor pressures. The unified `Water & Steam` model routes directly into CoolProp grids and bridges narrow near-saturation strips via 3-point isobaric Lagrange interpolation anchored on CoolProp saturation properties.
+- [CoolProp 8.1.0](https://coolprop.org/coolprop/HighLevelAPI.html) supplies pure-fluid and dry-air states, transport properties, incompressible solutions (`INCOMP::`), and pure-component vapor pressures.
+- [IAPWS-IF97](https://iapws.org/technical-guidance/release/IF97-Rev) is evaluated directly by the unified `Water & Steam` model.
 - [Humid air](https://coolprop.org/fluid_properties/HumidAir.html) uses `HAPropsSI` at 101.325 kPa; `Drying & High-T Moist Air` evaluates PsychroLib ideal moist-air relations with IAPWS-95 saturation pressure at user-selected total pressures (50–300 kPa).
 - [NISTIR 5078](https://nvlpubs.nist.gov/nistpubs/Legacy/IR/nistir5078.pdf) provides independent checkpoints for saturated and compressed water.
 - [NIST teqp](https://pages.nist.gov/teqp-docs/en/main/models/LKP.html) documents the two-reference Lee–Kesler EOS; Peng–Robinson, SRK, and Pitzer–Abbott virial models follow Smith–Van Ness Chapter 3 & 14.

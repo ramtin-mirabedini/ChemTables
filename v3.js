@@ -84,12 +84,13 @@
   }
 
   Object.assign(refs, {
+    if97: ['IAPWS-IF97 · Water and steam', 'https://iapws.org/technical-guidance/release/IF97-Rev'],
     prSrk: ['Peng–Robinson & SRK · Smith, Van Ness, Abbott & Swihart', 'https://www.mheducation.com/highered/product/Introduction-to-Chemical-Engineering-Thermodynamics-Smith.html'],
     incropera: ['Incropera & DeWitt · Fundamentals of Heat and Mass Transfer', 'https://www.wiley.com/en-us/Fundamentals+of+Heat+and+Mass+Transfer%2C+8th+Edition-p-9781119353881'],
     tema: ['TEMA Fouling & U · Engineering ToolBox', 'https://www.engineeringtoolbox.com/heat-transfer-coefficients-exchangers-d_450.html'],
     morrison: ['Sphere & Cylinder Drag · Morrison (2013)', 'https://pages.mtu.edu/~fmorriso/DataCorrelationForSphereDrag2016.pdf'],
     iso5167: ['ISO 5167 Flow Meters · Fluids', 'https://fluids.readthedocs.io/fluids.flow_meter.html'],
-    gpdcRef: ['GPDC Flooding · Perry’s / Treybal', 'https://www.cheresources.com/content/articles/mass-transfer/packed-column-design'],
+    gpdcRef: ['Packed column flooding · Buffalo CE407', 'https://wwwcourses.sens.buffalo.edu/ce407/notes/ce407_notes_Lecture22.pdf'],
     sander: ['Henry’s Law Constants · Sander (2023)', 'https://webbook.nist.gov/chemistry/'],
     felderB: ['Felder, Rousseau & Bullard · Appendix B', 'https://chme.nmsu.edu/academics/courses/chme-102.html'],
     mcwilliams: ['DePriester K-Values · McWilliams (1973)', 'https://cheme.stanford.edu/'],
@@ -366,7 +367,7 @@
     [250, 3000],
     'v rho h u s cp tsat',
     waterSteamLookup,
-    'cp',
+    'if97',
     'Direct IAPWS-IF97 evaluation (Regions 1, 2, 3 & 4) across 5–600 °C and 50 kPa–30 MPa. Returns dashes on the saturation line (within 0.05 °C of Tsat) and at the critical point (373.95 °C, 22.064 MPa).',
     { logAxes: ['P'] },
   )
@@ -458,6 +459,10 @@
     ['b0', 'Simple virial term', 'B⁰'],
     ['b1', 'Acentric virial term', 'B¹'],
   ])
+  const SIMPLE_FLUID_ZC = 0.2901
+  const MIN_VIRIAL_REDUCED_VOLUME = 2
+  // Reduced vapor pressure of the simple fluid (Lee & Kesler, 1975).
+  const simpleFluidPsat = (tr) => exp(5.92714 - 6.09648 / tr - 1.28862 * log(tr) + 0.169347 * tr ** 6)
   model(
     'virial',
     0,
@@ -471,19 +476,24 @@
       const b1 = 0.139 - 0.172 / tr ** 4.2
       const z0 = 1 + (b0 * pr) / tr
       const z1 = (b1 * pr) / tr
+      const reducedVolume = (z0 * tr) / (pr * SIMPLE_FLUID_ZC)
+      const isLiquid = tr < 1 && pr > simpleFluidPsat(tr)
+      if (isLiquid || reducedVolume < MIN_VIRIAL_REDUCED_VOLUME) return [b0, b1, null, null, null, null]
       return [b0, b1, z0, z1, exp((b0 * pr) / tr), exp((b1 * pr) / tr)]
     },
     'prSrk',
-    'Valid for low-to-moderate densities (typically Vᵣ ≥ 2). Z = Z⁽⁰⁾ + ωZ⁽¹⁾, ln φ = ln φ⁽⁰⁾ + ω ln φ⁽¹⁾.',
+    'Valid for low-to-moderate densities (Vᵣ ≥ 2). A dash means the fluid is liquid or too dense for this equation. Z = Z⁽⁰⁾ + ωZ⁽¹⁾, ln φ = ln φ⁽⁰⁾ + ω ln φ⁽¹⁾.',
     { compare: false },
   )
   supplements.virial = (v, _, fmt) => ({
     label: 'Acentric factor (ω)',
     initial: 0.2,
     compute: (w) =>
-      w < -0.4 || w > 1.0
-        ? 'Use ω between −0.4 and 1.0.'
-        : `Z = ${fmt(v.z0 + w * v.z1)} · φ = ${fmt(v.phi0 * v.phi1 ** w)}`,
+      v.z0 === null
+        ? 'Liquid or too dense for the virial equation. Use Peng–Robinson & SRK.'
+        : w < -0.4 || w > 1.0
+          ? 'Use ω between −0.4 and 1.0.'
+          : `Z = ${fmt(v.z0 + w * v.z1)} · φ = ${fmt(v.phi0 * v.phi1 ** w)}`,
   })
 
   // 4. Chemical Reaction Equilibrium ln K(T)
@@ -578,6 +588,18 @@
     ['qCHF', 'Zuber critical flux', 'q″max', 'MW/m²'],
     ['pctCHF', 'Fraction of CHF', '% CHF', '%'],
   ])
+  // Prandtl number of saturated liquid water every 10 °C from 90 to 270 °C (CoolProp).
+  const HOT_WATER_PR_START = 90
+  const HOT_WATER_PR_STEP = 10
+  const HOT_WATER_PR = [
+    1.964, 1.753, 1.582, 1.443, 1.329, 1.234, 1.155, 1.089, 1.033, 0.9868, 0.9484, 0.9168, 0.8911,
+    0.8708, 0.8555, 0.845, 0.8391, 0.8379, 0.8419,
+  ]
+  function hotWaterPr(t) {
+    const position = (t - HOT_WATER_PR_START) / HOT_WATER_PR_STEP
+    const i = min(Math.floor(position), HOT_WATER_PR.length - 2)
+    return HOT_WATER_PR[i] + (position - i) * (HOT_WATER_PR[i + 1] - HOT_WATER_PR[i])
+  }
   function waterBoiling(dte, p) {
     const sat = root.chem.lookup('steamP', { P: p }).values
     const tsat = sat.T
@@ -586,19 +608,15 @@
       tsat <= 110 && tsat >= 1
         ? root.chem.lookup('surface', { T: tsat }).values.sigWater / 1000
         : 0.2358 * (1 - (tsat + 273.15) / 647.096) ** 1.256 * (1 - 0.625 * (1 - (tsat + 273.15) / 647.096))
-    // Saturated liquid water properties (Pr_l, mu_l, cp_l) using water/warmWater/hotWater approximations
-    const tC = max(1, min(250, tsat))
+    // Saturated liquid water properties (Pr_l, mu_l, cp_l)
     const mu_l =
-      tC <= 99
-        ? root.chem.lookup('water', { T: tC }).values.mu / 1000
-        : 2.414e-5 * 10 ** (247.8 / (tC + 133.15))
-    const pr_l =
-      tC <= 99
-        ? root.chem.lookup('water', { T: tC }).values.Pr
-        : 0.93 * exp(-0.015 * (tC - 100)) + 0.82
+      tsat <= 99
+        ? root.chem.lookup('water', { T: tsat }).values.mu / 1000
+        : 2.414e-5 * 10 ** (247.8 / (tsat + 133.15))
+    const pr_l = tsat <= 99 ? root.chem.lookup('water', { T: tsat }).values.Pr : hotWaterPr(tsat)
     const cp_l =
-      tC <= 99
-        ? root.chem.lookup('water', { T: tC }).values.cp * 1000
+      tsat <= 99
+        ? root.chem.lookup('water', { T: tsat }).values.cp * 1000
         : if97Region1(tsat + 273.15 - 0.1, p / 1000).cp * 1000
     const g = 9.80665
     const hfg = sat.hfg * 1000
@@ -633,10 +651,9 @@
         label: 'Heating surface (Csf)',
         initial: '0.013',
         options: [
-          ['0.013', 'Polished copper (Csf = 0.013)'],
+          ['0.013', 'Polished copper or platinum (Csf = 0.013)'],
           ['0.0068', 'Scored copper (Csf = 0.0068)'],
           ['0.006', 'Brass / ground stainless (Csf = 0.006)'],
-          ['0.014', 'Platinum (Csf = 0.014)'],
           ['0.0132', 'Chemically etched stainless (Csf = 0.0132)'],
         ],
       },
@@ -941,6 +958,13 @@
     ['cdCyl', 'Cylinder (normal)', 'CD,cyl'],
     ['cdDisk', 'Thin disk (normal)', 'CD,disk'],
   ])
+  // Thin circular disk normal to flow (Clift, Grace & Weber, 1978), constant above Re = 133
+  function diskDrag(re) {
+    const creeping = 64 / (PI * re)
+    if (re <= 1.5) return creeping * (1 + 10 ** (-0.883 + 0.906 * log10(re) - 0.025 * log10(re) ** 2))
+    if (re <= 133) return creeping * (1 + 0.138 * re ** 0.792)
+    return 1.17
+  }
   model(
     'dragShapes',
     2,
@@ -956,16 +980,13 @@
         (2.6 * (re / 5)) / (1 + (re / 5) ** 1.52) +
         (0.411 * (re / 2.63e5) ** -7.94) / (1 + (re / 2.63e5) ** -8) +
         (0.25 * (re / 1e6)) / (1 + re / 1e6)
-      // Morrison / White infinite cylinder normal to flow
+      // Morrison / White infinite cylinder normal to flow (valid Re > 1)
       const cdCyl =
-        1 + 10 / re ** 0.67 + (re > 1e5 ? -0.8 / (1 + (3.5e5 / re) ** 8) : 0)
-      // Thin circular disk normal to flow (Clift-Grace-Weber)
-      const cdDisk =
-        re < 1.5 ? (64 / (PI * re)) * (1 + re / (2 * PI)) : 1.17 + 16 / re ** 0.75
-      return [cdSph, cdCyl, cdDisk]
+        re < 1 ? null : 1 + 10 / re ** 0.67 + (re > 1e5 ? -0.8 / (1 + (3.5e5 / re) ** 8) : 0)
+      return [cdSph, cdCyl, diskDrag(re)]
     },
     'morrison drag',
-    'Morrison full-range sphere correlation (captures drag crisis near Re ≈ 3×10⁵), infinite cylinder normal to flow, and thin disk normal to flow.',
+    'Morrison full-range sphere correlation (captures drag crisis near Re ≈ 3×10⁵), infinite cylinder normal to flow (Re > 1), and thin disk normal to flow.',
     { logAxes: ['Re'], compare: true },
   )
 
@@ -1093,6 +1114,32 @@
   })
 
   // 16. Expanded Minor Losses (9 -> 22 fittings/valves/entrances)
+  const REFERENCE_FRICTION_FACTOR = 0.02
+  // Name, equivalent length Le/D, and a geometric KL for entries that do not depend on friction.
+  const fittings = [
+    ['Elbow · 90° standard', 30, null],
+    ['Elbow · 90° long radius', 16, null],
+    ['Elbow · 45° standard', 16, null],
+    ['Return bend · 180° close', 50, null],
+    ['Tee · flow through run', 20, null],
+    ['Tee · flow through branch', 60, null],
+    ['Globe valve · fully open', 340, null],
+    ['Angle valve · fully open', 150, null],
+    ['Gate valve · fully open', 8, null],
+    ['Gate valve · 3/4 open', 35, null],
+    ['Gate valve · 1/2 open', 160, null],
+    ['Gate valve · 1/4 open', 900, null],
+    ['Ball valve · fully open', 3, null],
+    ['Butterfly valve · fully open', 45, null],
+    ['Swing check valve', 100, null],
+    ['Foot valve with strainer', 420, null],
+    ['Pipe entrance · sharp-edged', null, 0.5],
+    ['Pipe entrance · slightly rounded', null, 0.25],
+    ['Pipe entrance · well-rounded', null, 0.04],
+    ['Pipe entrance · inward projecting (Borda)', null, 0.78],
+    ['Pipe exit (submerged)', null, 1.0],
+    ['Sudden expansion (d/D = 0.5)', null, 0.5625],
+  ]
   dataset(
     'minor',
     2,
@@ -1102,35 +1149,24 @@
       ['led', 'Equivalent length', 'Le/D'],
       ['kl', 'Loss coeff (at fD=0.02)', 'KL'],
     ],
-    [
-      ['Elbow · 90° standard', 30, null],
-      ['Elbow · 90° long radius', 16, null],
-      ['Elbow · 45° standard', 16, null],
-      ['Return bend · 180° close', 50, null],
-      ['Tee · flow through run', 20, null],
-      ['Tee · flow through branch', 60, null],
-      ['Globe valve · fully open', 340, null],
-      ['Angle valve · fully open', 150, null],
-      ['Gate valve · fully open', 8, null],
-      ['Gate valve · 3/4 open', 35, null],
-      ['Gate valve · 1/2 open', 160, null],
-      ['Gate valve · 1/4 open', 900, null],
-      ['Ball valve · fully open', 3, null],
-      ['Butterfly valve · fully open', 45, null],
-      ['Swing check valve', 100, null],
-      ['Foot valve with strainer', 420, null],
-      ['Pipe entrance · sharp-edged', null, 0.5],
-      ['Pipe entrance · slightly rounded', null, 0.25],
-      ['Pipe entrance · well-rounded', null, 0.04],
-      ['Pipe entrance · inward projecting (Borda)', null, 0.78],
-      ['Pipe exit (submerged)', null, 1.0],
-      ['Sudden expansion (d/D = 0.5)', null, 0.5625],
-    ].map(([name, led, klFixed]) =>
-      led !== null ? [name, led, led * 0.02] : [name, klFixed / 0.02, klFixed],
+    fittings.map(([name, led, klFixed]) =>
+      led !== null
+        ? [name, led, led * REFERENCE_FRICTION_FACTOR]
+        : [name, klFixed / REFERENCE_FRICTION_FACTOR, klFixed],
     ),
     'loss',
     'Fittings & valves use KL = fD × Le/D (table shows fD = 0.02; adjust fD below). Entrances/exits have fixed geometric KL.',
   )
+  supplements.minor = (v, inputs, fmt) => {
+    const [, equivalentLength] = fittings[inputs.minorID]
+    if (equivalentLength === null) return null
+    return {
+      label: 'Darcy friction factor',
+      initial: REFERENCE_FRICTION_FACTOR,
+      compute: (friction) =>
+        friction > 0 ? 'KL = ' + fmt(friction * equivalentLength) : 'Use a positive friction factor.',
+    }
+  }
 
   // =========================================================================
   // D. MASS TRANSFER (Group 3)
@@ -1898,12 +1934,12 @@
     (phi, bim) => {
       const eta = (3 * (phi / Math.tanh(phi) - 1)) / (phi * phi)
       const cwp = eta * phi * phi
-      const cm = cwp / (3 * bim) // using observable rate (-r_obs)*R/(kc*C_Ab) = (eta*phi^2/3)/Bi_m
+      const cm = cwp / bim // rate per pellet volume at the bulk concentration × R / (kc CAb)
       const omega = eta / (1 + cwp / (3 * bim))
       return [cwp, cm, omega]
     },
     'weiszRef',
-    'Internal diffusion negligible when Cwp = ηφ² ≪ 1. External film resistance negligible when Mears CM = ηφ²/(3 Biₘ) < 0.15/n (sphere R = 3 Vp/Ap).',
+    'Internal diffusion negligible when Cwp = ηφ² ≪ 1. External film resistance negligible when Mears CM = ηφ²/Biₘ < 0.15/n (sphere of radius R).',
     { logAxes: ['thiele'] },
   )
 

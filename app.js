@@ -362,11 +362,6 @@ function supplement() {
       1,
       (x) => quantity(Object.keys(inputs)[0], x) + ' → ' + fmt(v.factor * x + v.intercept),
     ],
-    minor: [
-      'Darcy friction factor',
-      0.02,
-      (x) => (x > 0 ? 'KL = ' + fmt(x * v.led) : 'Use a positive friction factor.'),
-    ],
   }
   const spec = builtIn[key] || globalThis.v3Supplements?.[key]
   if (!spec) return

@@ -10,7 +10,7 @@ The eight subjects contain **167 visible entries** (plus 15 consolidated v2 wind
 
 ## Thermodynamics · 21 (28 including hidden windows)
 
-- **Included** — unified `Water & Steam (Unified)` spanning $5\text{–}600^\circ\text{C}$ and $0.05\text{–}30\;\text{MPa}$ (routing into CoolProp grids and bridging near-saturation strips isobarically), saturated & wet steam, superheated steam & compressed water, Lee–Kesler tables with $\omega$ combiner, Peng–Robinson & SRK cubic EOS with $\omega$ calculator, Pitzer–Abbott second virial EOS, chemical reaction equilibrium $\ln K(T)$ for 6 standard industrial reactions, 131 critical properties, 82 Antoine sets, 82 ideal-gas $C_p$ polynomials, 25 standard formation entries, saturated R134a, R717, R290, R22, R410A, and superheated R134a.
+- **Included** — unified `Water & Steam (Unified)` spanning $5\text{–}600^\circ\text{C}$ and $0.05\text{–}30\;\text{MPa}$ (direct IAPWS-IF97 evaluation), saturated & wet steam, superheated steam & compressed water, Lee–Kesler tables with $\omega$ combiner, Peng–Robinson & SRK cubic EOS with $\omega$ calculator, Pitzer–Abbott second virial EOS, chemical reaction equilibrium $\ln K(T)$ for 6 standard industrial reactions, 131 critical properties, 82 Antoine sets, 82 ideal-gas $C_p$ polynomials, 25 standard formation entries, saturated R134a, R717, R290, R22, R410A, and superheated R134a.
 - **Open** — full superheated tables for R717/R290/R22, arbitrary near-critical water above 21 MPa (300–400 °C), and user-entered reaction stoichiometry.
 
 ## Fluid mechanics · 20

@@ -62,6 +62,16 @@ test('thermodynamics: cubicEOS, virial, rxnEq', () => {
   assert.ok(eq.kWGS > 1 && eq.kSMR < -1)
 })
 
+test('virial equation gives no Z or φ where the fluid is too dense for it', () => {
+  const dense = lookup('virial', { Tr: 0.5, Prd: 2 }).values
+  assert.ok(Number.isFinite(dense.b0) && dense.z0 === null && dense.phi0 === null)
+  assert.equal(lookup('virial', { Tr: 0.7, Prd: 0.2 }).values.z0, null)
+  assert.ok(lookup('virial', { Tr: 0.7, Prd: 0.09 }).values.z0 > 0.9)
+  const { cols, rows } = globalThis.grids.virial
+  const z0 = cols.indexOf('z0')
+  assert.ok(rows.every((row) => row[z0] === null || row[z0] > 0))
+})
+
 test('heat transfer: condensation, boiling, viewExtra, shapeExtra, naturalHoriz, hilpert, metals', () => {
   const cond = lookup('condensation', { reFilm: 200, nTubes: 4 }).values
   approx(cond.tubeRatio, 4 ** -0.25, 1e-9)
@@ -80,11 +90,22 @@ test('heat transfer: condensation, boiling, viewExtra, shapeExtra, naturalHoriz,
   assert.ok(globalThis.grids.rohsenow.rows.length >= 15)
 })
 
+test('pool boiling flux matches Rohsenow with CoolProp liquid properties above 1 atm', () => {
+  for (const [P, flux] of [[101.325, 139.7], [500, 428.1], [1000, 679.4], [2000, 1075.2], [5000, 2098.3]])
+    approx(lookup('boiling', { dTe: 10, P }).values.qNuc, flux, flux * 0.02)
+})
+
 test('fluid mechanics: dragShapes, flowMeters, settling, npsh, minor, extended units', () => {
   const dLow = lookup('dragShapes', { Re: 1000 }).values
   const dCrisis = lookup('dragShapes', { Re: 5e5 }).values
   assert.ok(dLow.cdSphere > 0.42 && dLow.cdSphere < 0.52 && dCrisis.cdSphere < 0.25)
   assert.ok(lookup('flowMeters', { Re: 2e5, boreRatio: 0.5 }).values.cdVenturi > 0.99)
+  assert.equal(lookup('dragShapes', { Re: 0.5 }).values.cdCyl, null)
+  for (const Re of [1.5, 133]) {
+    const below = lookup('dragShapes', { Re: Re * 0.999 }).values.cdDisk
+    const above = lookup('dragShapes', { Re: Re * 1.001 }).values.cdDisk
+    approx(below, above, above * 0.005)
+  }
   const set = lookup('settling', { archimedes: 1e4 }).values
   assert.ok(set.reTermSph > 100 && set.reTermSph < 250)
   assert.ok(lookup('npsh', { T: 100 }).values.hv0 > 10)
@@ -92,6 +113,16 @@ test('fluid mechanics: dragShapes, flowMeters, settling, npsh, minor, extended u
   approx(convert(1, 'ft', 'm'), 0.3048, 1e-9)
   approx(convert(10, 'cP', 'Pa·s'), 0.01, 1e-9)
   approx(convert(100, 'Btu/(h·ft²·°F)', 'W/(m²·K)'), 567.826334, 1e-4)
+})
+
+test('only fittings with an equivalent length scale with the friction factor', () => {
+  const supplementFor = (name) => {
+    const minorID = globalThis.grids.minor.categories.indexOf(name)
+    return globalThis.v3Supplements.minor(lookup('minor', { minorID }).values, { minorID }, String)
+  }
+  assert.equal(supplementFor('Pipe entrance · sharp-edged'), null)
+  assert.equal(supplementFor('Pipe exit (submerged)'), null)
+  assert.equal(supplementFor('Elbow · 90° standard').compute(0.03), 'KL = ' + 0.03 * 30)
 })
 
 test('mass transfer & balances: gpdc, gasPairD, wettedWall, henryPolar, packing, dryingAir, heatSolution, combustion', () => {
@@ -146,6 +177,13 @@ test('reaction engineering & process control: varVolume, weiszHicks, pelletOrder
   approx(bd.ar1, -10 * Math.log10(2), 1e-9)
   approx(bd.ph1, -45, 1e-9)
   assert.ok(globalThis.grids.laplace.rows.length >= 22)
+})
+
+test('Mears criterion of 0.15 means a 5% loss across the external film', () => {
+  const { cWP, cMears, etaOverall } = lookup('catalystCriteria', { thiele: 1, BiM: 5 }).values
+  approx(cMears, cWP / 5, 1e-12)
+  const internalEffectiveness = cWP / 1 ** 2
+  approx(internalEffectiveness / etaOverall, 1 + cMears / 3, 1e-12)
 })
 
 test('catalog release binds v3 and hides consolidated duplicates while keeping backward-compatible grids', () => {

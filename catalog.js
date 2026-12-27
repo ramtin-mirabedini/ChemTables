@@ -21,8 +21,8 @@ const sources = {
   ntu: ['Effectiveness–NTU relations', 'https://ht.readthedocs.io/en/release/ht.hx.html'],
   nu: ['Dittus–Boelter correlation', 'https://ht.readthedocs.io/en/latest/ht.conv_internal.html'],
   fogler: [
-    'Fogler · Reactor models',
-    'https://websites.umich.edu/~elements/5e/17chap/Fogler_Web_Ch17.pdf',
+    'Fogler · Conversion and reactor sizing',
+    'https://public.websites.umich.edu/~elements/7e/02chap/summary.html',
   ],
 }
 const subjects = [
