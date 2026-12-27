@@ -159,6 +159,7 @@ function selectTable(id, values = null, byPressure = false, showTab = 'results')
   $('h1').textContent = current.title
   $('#subtitle').textContent = current.description
   document.title = current.title + ' · ChemTables'
+  showSubjectDrawing()
   $('#notes').innerHTML =
     `<p>${icon('info', 15)}Data source · ${current.refs.map((s) => link(sources[s])).join(' + ')}${current.note ? ' — ' + current.note : ''}</p>Course reference · ${link([book, url])}`
   if (id === 'local')
@@ -166,6 +167,11 @@ function selectTable(id, values = null, byPressure = false, showTab = 'results')
       'Source · Pasted data in this tab only. Check units, continuity and phase limits before using interpolated values.'
   renderForm()
   calculate(false)
+}
+// Subjects without their own drawing keep the default one from the stylesheet.
+function showSubjectDrawing() {
+  const [, , , , drawing] = subjects[current.group]
+  $('#banner').style.setProperty('--subject-image', drawing ? `url("${drawing}")` : '')
 }
 function renderForm() {
   const sat = isSat(current.id)

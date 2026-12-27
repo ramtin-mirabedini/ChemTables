@@ -31,6 +31,7 @@ const subjects = [
     'thermo',
     'Smith, Van Ness, Abbott & Swihart · Introduction to Chemical Engineering Thermodynamics, 9th ed.',
     'https://www.mheducation.com/highered/product/Introduction-to-Chemical-Engineering-Thermodynamics-Smith.html',
+    'assets/subjects/thermodynamics.webp',
   ],
   [
     'Heat Transfer',
@@ -43,30 +44,35 @@ const subjects = [
     'waves',
     'Bird, Stewart & Lightfoot · Transport Phenomena · MIT 10.302',
     'https://ocw.mit.edu/courses/10-302-transport-processes-fall-2004/pages/syllabus/',
+    'assets/subjects/fluid-mechanics.webp',
   ],
   [
     'Mass Transfer',
     'atoms',
     'Treybal · Mass-Transfer Operations, 3rd ed. · NIT Trichy',
     'https://www.nitt.edu/home/academics/departments/chem/programmes/btech/curriculum/sem5/cl307/',
+    'assets/subjects/mass-transfer.webp',
   ],
   [
     'Material & Energy Balances',
     'scale',
     'Felder, Rousseau & Bullard · Elementary Principles of Chemical Processes, 4th ed. · NMSU',
     'https://chme.nmsu.edu/academics/courses/chme-102.html',
+    'assets/subjects/material-energy-balances.webp',
   ],
   [
     'Unit Operations',
     'tower',
     'McCabe, Smith & Harriott · Unit Operations of Chemical Engineering, 7th ed.',
     'https://www.pvamu.edu/sites/hb2504/courses/Spring%202017/cheg%203043-p03.pdf',
+    'assets/subjects/unit-operations.webp',
   ],
   [
     'Reaction Engineering',
     'flask',
     'Fogler · Elements of Chemical Reaction Engineering · University of Michigan',
     sources.fogler[1],
+    'assets/subjects/reaction-engineering.webp',
   ],
 ]
 const fields = {

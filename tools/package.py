@@ -29,15 +29,16 @@ html = html.replace('<link rel="manifest" href="manifest.webmanifest" />\n', "")
 html = html.replace('<link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />\n', "")
 html = html.replace('<link rel="stylesheet" href="styles.css" />', "<style>" + read("styles.css") + "</style>")
 html = html.replace('href="./index.html"', 'href="./ChemTables-v3.html"')
-for asset in ["assets/mark.svg", "assets/vessel.svg", "assets/files/inter-latin-wght-normal.woff2"]:
-    mime = "font/woff2" if asset.endswith("woff2") else "image/svg+xml"
-    src = base64.b64encode((root / asset).read_bytes()).decode("ascii")
-    html = html.replace(asset, "data:" + mime + ";base64," + src)
 notices = "\n".join(f.read_text(encoding="utf8") for f in sorted((root / "assets").glob("*.txt")))
 end = "<!-- " + notices.replace("--", "—") + " -->\n" + "".join(
     "<script>\n" + read(p) + "\n</script>\n" for p in scripts
 )
 html = html.replace("</body>", end + "</body>")
+mimes = {".svg": "image/svg+xml", ".webp": "image/webp", ".woff2": "font/woff2"}
+subject_images = [f.relative_to(root).as_posix() for f in sorted((root / "assets/subjects").glob("*.webp"))]
+for asset in ["assets/mark.svg", "assets/vessel.svg", "assets/files/inter-latin-wght-normal.woff2", *subject_images]:
+    src = base64.b64encode((root / asset).read_bytes()).decode("ascii")
+    html = html.replace(asset, "data:" + mimes[Path(asset).suffix] + ";base64," + src)
 (root.parent / "ChemTables-v3.html").write_text(html, encoding="utf-8")
 
 with ZipFile(root.parent / "ChemTables-v3-source.zip", "w", ZIP_DEFLATED) as z:

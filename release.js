@@ -4,6 +4,7 @@ subjects.push([
   'sliders',
   'University of Michigan · Control tutorials',
   library.refs.control[1],
+  'assets/subjects/process-control.webp',
 ])
 Object.assign(sources, library.refs, {
   pipebook: ['Pipe schedules · Fluids', 'https://fluids.readthedocs.io/fluids.piping.html'],
