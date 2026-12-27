@@ -2,6 +2,20 @@
 
 All notable changes to **ChemTables** are documented in this file.
 
+## [3.3.0] - 2026-12-27
+
+Merged pull requests `#1`–`#7` contributed by Mohammad Homanloo (`@Homanloo`):
+
+### Added & Improved
+- **Batch Header Units & Temperature Difference Fix (`#1`):** Automatically parses units from CSV/Excel column headers (`T (K)`, `P [bar]`, `T [degF]`), adds offset-free `Δ°C`/`ΔK`/`Δ°F` conversion for pool boiling excess temperature, updates template CSV generation to honor the active form unit, and escapes column headers in previews.
+- **Subject Banner Artwork & Dedicated Subject Pages (`#5`, `#6`):** Added custom offline WebP banner illustrations for all 8 engineering subjects (`package.py` single-file build updated) and dedicated overview pages listing all tools with descriptions when clicking a subject name in the sidebar.
+- **Sidebar & Mobile UI Polish (`#4`):** Single-scroll sidebar with sticky filter & open subject header, uncropped unit selectors, 16 px mobile inputs (preventing iOS zoom), 40 px tap targets, mobile Install button moved inside the drawer menu, and sticky input columns with column scroll-snap on wide mobile tables.
+- **Organized Repository Structure (`#7`):** Moved source scripts to `js/`, generated data to `data/`, styles to `css/`, markdown docs to `docs/`, and third-party licenses to `assets/licenses/`, keeping `index.html`, `manifest.webmanifest`, and `service-worker.js` (`chemtables-v3.5`) at root for GitHub Pages and offline PWA compatibility.
+
+### Fixed
+- **Scientific Corrections Across Five Tools (`#2`):** Updated `boiling` saturated liquid $Pr$ above 99 °C to CoolProp values, kept geometric `minor` pipe entrance/exit $K_L$ independent of Darcy friction factor, corrected Mears criterion to $\eta\phi^2/Bi_m$, marked dense/liquid Virial states ($V_r < 2$ or liquid) with dashes and guidance, fixed disk drag continuity at $Re = 1.5$ and cylinder drag valid range ($Re \ge 1$), consolidated platinum `Csf`, and updated IAPWS-IF97 & Fogler/GPDC links.
+- **Clearer Charts (`#3`):** Switched °C temperature axes from log to linear, added automatic phase-change breaks (e.g., water boiling curves), filtered comparison mode to matching units (separating `dB` and degrees in Bode), increased direct-equation plotting to 300 samples, added vertical axis titles, enabled log scale on `henryPolar`, and added an 8th palette color.
+
 ## [3.2.0] - 2026-12-27
 
 ### Added
