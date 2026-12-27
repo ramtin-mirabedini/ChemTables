@@ -117,6 +117,14 @@ function tree() {
     .join('')
 }
 if ($('#sideFilter')) $('#sideFilter').oninput = tree
+function revealActiveTable() {
+  const sidebar = $('aside'),
+    active = $('.children .active')
+  if (!active) return
+  const offset = active.getBoundingClientRect().top - sidebar.getBoundingClientRect().top
+  const isVisible = offset > sidebar.clientHeight / 4 && offset < sidebar.clientHeight - active.offsetHeight
+  if (!isVisible) sidebar.scrollTop += offset - sidebar.clientHeight / 2
+}
 function mark() {
   $('#save').style.display = current.id === 'local' ? 'none' : ''
   const on = saved.includes(current.id)
@@ -145,8 +153,7 @@ function selectTable(id, values = null, byPressure = false, showTab = 'results')
   openGroups = new Set([current.group])
   tree()
   mark()
-  const active = $('.children .active')
-  if (active) active.parentNode.scrollTop = Math.max(0, active.offsetTop - 100)
+  revealActiveTable()
   const [subject, img, book, url] = subjects[current.group]
   $('#subject').innerHTML = icon(img, 17) + subject
   $('h1').textContent = current.title
@@ -282,9 +289,13 @@ function gridCoords(i) {
   const [y, b] = axes[1]
   return { [x]: a[Math.floor(i / b.length)], [y]: b[i % b.length] }
 }
+const phoneScreen = matchMedia('(max-width: 700px)')
 function reference(indices, weights = false) {
+  const inputCount = Object.keys(grid.axes).length
   const cols = Object.keys(grid.axes).concat(grid.cols)
-  return `<div class="wrap"><table class="grid"><thead><tr>${weights ? '<th>Weight</th>' : ''}${cols.map((k) => `<th>${fields[k][0]}<small>${fields[k][1]} · ${fields[k][2]}</small></th>`).join('')}</tr></thead><tbody>${indices
+  const digits = phoneScreen.matches ? 6 : 10
+  const inputClass = (index) => (index < inputCount ? 'input-column' : '')
+  return `<div class="wrap"><table class="grid"><thead><tr>${weights ? '<th>Weight</th>' : ''}${cols.map((k, index) => `<th class="${inputClass(index)}">${fields[k][0]}<small>${fields[k][1]} · ${fields[k][2]}</small></th>`).join('')}</tr></thead><tbody>${indices
     .map((i) => {
       const match = result?.points.find((p) => p.i === i)
       return `<tr data-row="${i}" tabindex="0" class="${match ? 'used' : ''}">${weights ? `<td>${fmt(match.weight * 100)}%</td>` : ''}${Object.values(
@@ -293,7 +304,7 @@ function reference(indices, weights = false) {
         .concat(grid.rows[i])
         .map(
           (v, index) =>
-            `<td class="num">${grid.categories && index === 0 ? grid.categories[v] : fmt(v, 10)}</td>`,
+            `<td class="num ${inputClass(index)}">${grid.categories && index === 0 ? grid.categories[v] : fmt(v, digits)}</td>`,
         )
         .join('')}</tr>`
     })
@@ -514,7 +525,10 @@ $('#tree').onclick = (e) => {
   else openGroups.add(n)
   tree()
 }
-$('#menu').onclick = () => document.body.classList.add('library')
+$('#menu').onclick = () => {
+  document.body.classList.add('library')
+  revealActiveTable()
+}
 $('#shade').onclick = $('#closemenu').onclick = () => document.body.classList.remove('library')
 function theme(dark) {
   document.documentElement.classList.toggle('dark', dark)
@@ -1124,19 +1138,25 @@ if ($('#feedback'))
     }
   }
 let deferredPrompt
+// The header shows one of these on wide screens, the table library shows the other on phones.
+const installButtons = [$('#installApp'), $('#installSide')]
+function showInstall(isAvailable) {
+  installButtons.forEach((button) => (button.hidden = !isAvailable))
+}
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault()
   deferredPrompt = e
-  if ($('#installApp')) $('#installApp').hidden = false
+  showInstall(true)
 })
-if ($('#installApp'))
-  $('#installApp').onclick = async () => {
+installButtons.forEach((button) => {
+  button.onclick = async () => {
     if (!deferredPrompt) return
     deferredPrompt.prompt()
     await deferredPrompt.userChoice
     deferredPrompt = null
-    $('#installApp').hidden = true
+    showInstall(false)
   }
+})
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   navigator.serviceWorker.register('./service-worker.js').catch(() => {})
 }

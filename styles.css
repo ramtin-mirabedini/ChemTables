@@ -18,6 +18,9 @@
   --mint: #e2f5f1;
   --focus: #15998c;
   --nav: 274px;
+  --sidebar-title-height: 0px;
+  --filter-height: 52px;
+  --input-column-width: 92px;
   --shadow: 0 1px 2px #0f1f2e08, 0 8px 24px -12px #0f1f2e12;
 }
 :root.dark {
@@ -233,13 +236,13 @@ nav button {
 aside {
   background: var(--card);
   border-right: 1px solid var(--line);
-  padding: 30px 16px 26px;
+  padding: 0 16px 26px;
   flex: none;
   width: var(--nav);
   height: calc(100vh - 73px);
   position: sticky;
   top: 73px;
-  overflow: auto;
+  overflow: hidden auto;
   scrollbar-width: thin;
 }
 .caps {
@@ -253,7 +256,7 @@ aside {
 }
 aside .caps {
   color: var(--muted);
-  margin: 2px 12px 16px;
+  margin: 32px 12px 8px;
 }
 .group {
   margin: 5px 0;
@@ -288,7 +291,12 @@ aside .caps {
   border-color: var(--teal);
 }
 .sidefilter {
-  margin: 0 4px 12px;
+  position: sticky;
+  top: var(--sidebar-title-height);
+  z-index: 2;
+  height: var(--filter-height);
+  padding: 8px 4px;
+  background: var(--card);
 }
 .sidefilter input {
   height: 36px;
@@ -319,6 +327,12 @@ aside .caps {
 #options button:hover,
 .item:hover {
   background: var(--light);
+}
+.group > button[aria-expanded='true'] {
+  position: sticky;
+  top: calc(var(--sidebar-title-height) + var(--filter-height));
+  z-index: 1;
+  background: var(--card);
 }
 .group > button.selected {
   background: var(--mint);
@@ -529,6 +543,7 @@ input {
 select {
   appearance: none;
   cursor: pointer;
+  text-overflow: ellipsis;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23708191' stroke-width='1.5'%3E%3Cpath d='m3 6 5 5 5-5'/%3E%3C/svg%3E")
     right 13px center / 15px no-repeat;
   padding-right: 36px;
@@ -537,6 +552,7 @@ option {
   background: var(--card);
 }
 .field select {
+  flex: none;
   width: auto;
   border-left: 1px solid var(--line);
   border-radius: 0;
@@ -866,7 +882,7 @@ button:disabled {
 }
 @media (max-width: 1150px) {
   :root {
-    --nav: 240px;
+    --nav: 256px;
   }
   aside {
     padding-inline: 10px;
@@ -905,6 +921,16 @@ button:disabled {
   }
 }
 @media (max-width: 990px) {
+  :root {
+    --sidebar-title-height: 50px;
+  }
+  aside > .line {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    height: var(--sidebar-title-height);
+    background: var(--card);
+  }
   .mobile {
     display: inline-flex;
   }
@@ -924,7 +950,7 @@ button:disabled {
     z-index: 9;
     width: 280px;
     height: 100dvh;
-    padding: 20px 14px;
+    padding: 0 14px 20px;
   }
   .library aside,
   .library #shade {
@@ -1055,6 +1081,8 @@ button:disabled {
     height: 42px;
   }
   #inputs {
+    flex-direction: column;
+    align-items: stretch;
     gap: 10px;
   }
   label {
@@ -1191,10 +1219,12 @@ button:disabled {
 [hidden] {
   display: none !important;
 }
+.inputs .actions {
+  gap: 18px;
+}
 #inverse {
   font-size: 13px;
   color: var(--teal);
-  margin-right: 15px;
 }
 #solve {
   display: grid;
@@ -1220,35 +1250,11 @@ button:disabled {
 #value0.picker {
   max-width: 100%;
 }
-#tree .children {
-  max-height: 42vh;
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
 #tree .children:before {
   left: 3px;
 }
 #tree .children button.active:before {
   left: 0;
-}
-@media (max-width: 550px) {
-  #inverse,
-  #reset {
-    font-size: 11px;
-  }
-  #inverse {
-    margin-right: 5px;
-  }
-  .inputs h2 {
-    font-size: 14px;
-  }
-  .inputs h2 svg {
-    display: none;
-  }
-  .inputs .line {
-    flex-wrap: wrap;
-    gap: 5px;
-  }
 }
 #aux {
   padding: 18px 24px;
@@ -1310,9 +1316,6 @@ button:disabled {
   }
   #auxOutput {
     font-size: 12px;
-  }
-  .inputs .line {
-    row-gap: 8px;
   }
 }
 dialog.wide {
@@ -1429,8 +1432,123 @@ dialog.wide {
   color: var(--teal);
   font-weight: 600;
 }
-@media (max-width: 550px) {
-  #batch {
-    font-size: 11px;
+/* Phones and tablets zoom into a control whose text is smaller than 16px. */
+@media (max-width: 700px), (pointer: coarse) {
+  input,
+  select,
+  textarea,
+  .field input,
+  .field select,
+  .tools select,
+  .sidefilter input,
+  .batch-map select,
+  #aux select,
+  #batchText,
+  #dataText {
+    font-size: 16px;
+  }
+}
+@media (max-width: 700px) {
+  .icon,
+  nav button,
+  .banner-actions button,
+  .tabs .actions button,
+  .chartActions button,
+  .batch-btn,
+  .tools select,
+  .batch-map select {
+    height: 40px;
+  }
+  .banner-actions button {
+    width: 40px;
+  }
+  .icon,
+  nav button,
+  .tabs .actions button {
+    width: 36px;
+  }
+  nav {
+    gap: 0;
+  }
+  .inputs .line {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .inputs .actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 8px;
+  }
+  .inputs .actions button {
+    height: 40px;
+    font-size: 12.5px;
+  }
+}
+@media (max-width: 370px) {
+  .icon,
+  nav button {
+    width: 33px;
+  }
+}
+/* The phone header has no room for the install button, so it moves to the table library. */
+#installSide {
+  display: none;
+}
+@media (max-width: 700px) {
+  #installApp {
+    display: none;
+  }
+  #installSide {
+    display: flex;
+    color: var(--teal);
+    font-weight: 600;
+  }
+  .brand {
+    min-width: 0;
+    overflow: hidden;
+  }
+}
+@media (max-width: 319px) {
+  .brand {
+    font-size: 0;
+  }
+}
+/* Keep the input columns in view while a wide table scrolls sideways. */
+@media (max-width: 700px) {
+  .grid tr {
+    background: var(--card);
+  }
+  .grid .used {
+    background: var(--mint);
+  }
+  .grid .input-column {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    width: var(--input-column-width);
+    min-width: var(--input-column-width);
+    max-width: var(--input-column-width);
+    white-space: normal;
+    background: inherit;
+    box-shadow: 1px 0 var(--line);
+  }
+  .grid .input-column + .input-column {
+    left: var(--input-column-width);
+  }
+  /* Stop on whole columns, so no value is left half hidden behind the input columns. */
+  .wrap:has(.input-column) {
+    scroll-snap-type: x mandatory;
+    scroll-padding-left: var(--input-column-width);
+  }
+  .wrap:has(.input-column + .input-column) {
+    scroll-padding-left: calc(2 * var(--input-column-width));
+  }
+  .grid th:not(.input-column) {
+    scroll-snap-align: start;
+  }
+  .grid th.input-column {
+    z-index: 2;
+    background: var(--light);
   }
 }
