@@ -71,7 +71,9 @@ let current,
   property,
   pageIndex,
   openGroups = new Set(),
-  openSubject = null
+  openSubject = null,
+  homeOpen = false
+const HOME_QUICK = ['waterSteam', 'steam', 'friction', 'humid', 'ntu']
 const all = Object.values(tables)
 const fmt = (x, n = 6) =>
   typeof x === 'string' ? x : Number.isFinite(x) ? Number(x.toPrecision(n)).toString() : '—'
@@ -90,7 +92,7 @@ const coordsText = (obj) =>
     .join('  ·  ')
 const visibleTools = (group) => all.filter((t) => t.group === group && !t.hidden)
 function tree() {
-  const shownGroup = openSubject ?? current.group
+  const shownGroup = homeOpen ? null : (openSubject ?? current?.group)
   const filterText = ($('#sideFilter')?.value || '').trim().toLowerCase()
   $('#tree').innerHTML = subjects
     .map(([title, img], i) => {
@@ -110,7 +112,7 @@ function tree() {
        items
          .map(
            (t) =>
-             `<button data-id="${t.id}" class="${openSubject === null && current === t ? 'active' : ''}">${t.title}</button>`,
+             `<button data-id="${t.id}" class="${!homeOpen && openSubject === null && current === t ? 'active' : ''}">${t.title}</button>`,
          )
          .join('') +
        '</div>'
@@ -136,7 +138,52 @@ function mark() {
   $('#save').setAttribute('aria-label', on ? 'Remove from saved' : 'Save table')
   $('#save').title = $('#save').ariaLabel
 }
+function closeHome() {
+  homeOpen = false
+  document.body.classList.remove('home-page')
+}
+function showHome() {
+  homeOpen = true
+  openSubject = null
+  openGroups = new Set()
+  document.body.classList.add('home-page')
+  document.body.classList.remove('subject-page', 'library')
+  const totalTools = all.filter((t) => !t.hidden && t.id !== 'local').length
+  $('#subject').innerHTML = icon('book', 15) + 'Chemical Engineering · Offline PWA'
+  $('h1').textContent = 'ChemTables'
+  $('#subtitle').textContent =
+    totalTools +
+    ' interactive tables, equations of state, correlations, inverse lookups and batch calculations across 8 core subjects.'
+  $('#banner').style.setProperty('--subject-image', '')
+  document.title = 'ChemTables · Chemical Engineering Reference'
+  const quickHtml = `<div class="home-quick"><span>Quick start</span><div class="home-quick-list">${HOME_QUICK.filter((id) => tables[id] && !tables[id].hidden)
+    .map((id) => `<button type="button" class="quick-pill" data-id="${id}">${tables[id].title}</button>`)
+    .join('')}</div></div>`
+  const cardsHtml = `<div class="home-grid">${subjects
+    .slice(0, 8)
+    .map(([title, img, , , drawing], i) => {
+      const tools = visibleTools(i)
+      const preview = tools
+        .slice(0, 3)
+        .map((t) => t.title)
+        .join(' · ')
+      const art = new URL(drawing || 'assets/vessel.svg', document.baseURI)
+      return `<button type="button" class="home-card" data-group="${i}">
+  <span class="home-art" style="--card-art: url(&quot;${art}&quot;)" aria-hidden="true"></span>
+  <span class="home-card-body">
+    <span class="home-card-head">${icon(img, 18)}<b>${title}</b><span class="home-count">${tools.length} tools</span></span>
+    <small>${preview}</small>
+  </span>
+</button>`
+    })
+    .join('')}</div>`
+  $('#subjectTools').innerHTML = quickHtml + cardsHtml
+  tree()
+  $('aside').scrollTop = 0
+  window.scrollTo(0, 0)
+}
 function showSubject(group) {
+  closeHome()
   const [title] = subjects[group],
     tools = visibleTools(group)
   openSubject = group
@@ -161,6 +208,7 @@ function closeSubject() {
   document.body.classList.remove('subject-page')
 }
 function selectTable(id, values = null, byPressure = false, showTab = 'results') {
+  closeHome()
   closeSubject()
   current = tables[id]
   key = id + (isSat(id) && byPressure ? 'P' : '')
@@ -564,7 +612,14 @@ $('#tree').onclick = (e) => {
 }
 $('#subjectTools').onclick = (e) => {
   const b = e.target.closest('button')
-  if (b) go(b.dataset.id)
+  if (!b) return
+  if (b.dataset.group !== undefined) return showSubject(Number(b.dataset.group))
+  if (b.dataset.id) go(b.dataset.id)
+}
+$('.brand').onclick = (e) => {
+  e.preventDefault()
+  if (location.search) history.replaceState(null, '', location.pathname)
+  showHome()
 }
 $('#menu').onclick = () => {
   document.body.classList.add('library')
@@ -1073,7 +1128,15 @@ $('#batch').onclick = () => {
     }
   }
 }
-if ($('#batchSide')) $('#batchSide').onclick = () => $('#batch').click()
+if ($('#batchSide'))
+  $('#batchSide').onclick = () => {
+    if (!current) {
+      notify('Choose a table first to run batch lookup.')
+      $('#search').click()
+      return
+    }
+    $('#batch').click()
+  }
 $('#inverse').onclick = () => {
   const axes = Object.keys(grid.axes)
   show(
@@ -1156,7 +1219,9 @@ if ($('#share'))
   }
 if ($('#feedback'))
   $('#feedback').onclick = () => {
-    const summary = `Table: ${current.title} (${current.id})\nInputs: ${coordsText(inputs)}\nMethod: ${result?.method || 'N/A'}`
+    const summary = current
+      ? `Table: ${current.title} (${current.id})\nInputs: ${coordsText(inputs)}\nMethod: ${result?.method || 'N/A'}`
+      : 'View: Home / Subject overview'
     show(
       'Feedback & Issue Report',
       `<p>Notice a calculation discrepancy, missing textbook table, or UI bug? Help improve ChemTables by sharing the details below.</p>
@@ -1222,5 +1287,5 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
       return
     }
   }
-  selectTable('steam')
+  showHome()
 })()

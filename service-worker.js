@@ -1,4 +1,4 @@
-const CACHE_NAME = 'chemtables-v3.5'
+const CACHE_NAME = 'chemtables-v3.6'
 const ASSETS = [
   './',
   './index.html',

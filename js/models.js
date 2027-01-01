@@ -1421,7 +1421,7 @@
     [
       ['Water · polished copper', 0.013, 1],
       ['Water · scored copper', 0.0068, 1],
-      ['Water · ground and polished stainless', 0.006, 1],
+      ['Water · ground and polished stainless', 0.008, 1],
       ['Water · brass', 0.006, 1],
       ['n-Pentane · polished copper', 0.0154, 1.7],
       ['Ethanol · chromium', 0.0027, 1.7],

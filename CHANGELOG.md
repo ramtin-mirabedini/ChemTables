@@ -2,6 +2,19 @@
 
 All notable changes to **ChemTables** are documented in this file.
 
+## [3.3.1] - 2027-01-01
+
+### Fixed
+- **Fair Tray Flooding (`fairFlood`):** Replaced the approximate polynomial fit with the published **Lygeros & Magoulas (1986)** analytical correlation for Fair (1961) flooding curves ($C_{sb,20} = 0.0105 + 8.127\times 10^{-4} T_s^{0.755} \exp(-1.463 F_{LV}^{0.842})$, $T_s$ in mm, $\sigma = 20\text{ mN/m}$).
+- **Eckert GPDC Packed-Column Flooding (`gpdc`):** Replaced the rough curve fit with the published **Kessler & Wankat (1988)** quadratic fit ($\log_{10} Y_{\text{flood}} = -1.6678 - 1.085\log_{10} F_{LV} - 0.29655(\log_{10} F_{LV})^2$) and documented exact SI unit conventions.
+- **Activity Coefficient Reconciliation (`activityModels`):** Aligned Ethanol–Water, Methanol–Water, and Acetone–Water parameters to the exact infinite-dilution limits of the site’s ChemSep NRTL VLE tables at 101.325 kPa, fixed Van Laar to evaluate negative-deviation pairs (`A12 * A21 > 0`, e.g., Acetone–Chloroform) instead of falling back to Margules, and added live ChemSep NRTL comparison readouts.
+- **Rohsenow Pool Boiling `Csf` (`rohsenow`, `boiling`):** Updated ground & polished stainless steel to `0.0080` (Incropera & DeWitt Table 10.1 / Çengel & Ghajar Table 10-3; noting `0.0060` in earlier handbooks), mechanically polished to `0.0132`, chemically etched to `0.0133`, and separated brass/nickel (`0.0060`) in the pool boiling surface selector.
+
+### Added & Improved
+- **8-Subject Landing Home View:** Opening ChemTables without a deep-link query now displays a cohesive 8-subject overview grid with banner artwork strips, tool counts, preview lists, and quick-start shortcuts (`Water & Steam`, `Saturated Steam`, `Moody Chart`, `Humid Air`, `ε-NTU`). Clicking the `ChemTables` brand header returns cleanly to the home view.
+- **Regression & E2E Tests:** Added unit regression tests covering all four scientific corrections in `tests/v3.test.js` and updated `tests/browser.py` to test the home view, subject navigation, quick-start pills, and `?t=steam` deep links.
+- **Offline Cache:** Bumped service worker cache to `chemtables-v3.6`.
+
 ## [3.3.0] - 2026-12-27
 
 Merged pull requests `#1`–`#7` contributed by Mohammad Homanloo (`@Homanloo`):

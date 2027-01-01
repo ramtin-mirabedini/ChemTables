@@ -205,3 +205,71 @@ test('catalog release binds v3 and hides consolidated duplicates while keeping b
   const visibleTables = Object.values(catalog.tables).filter((t) => !t.hidden).length
   assert.ok(visibleTables >= 150, `Expected >= 150 visible tables, got ${visibleTables}`)
 })
+
+test('Phase 1 (v3.3.1): Fair (Lygeros & Magoulas), Eckert GPDC (Kessler & Wankat), NRTL reconciliation & Rohsenow Csf', () => {
+  // 1. Fair tray flooding — Lygeros & Magoulas (1986) for Ts = 609.6 mm (24 in) and 457.2 mm (18 in)
+  const f001 = lookup('fairFlood', { flv: 0.01, traySpace: 609.6 }).values
+  const f010 = lookup('fairFlood', { flv: 0.1, traySpace: 609.6 }).values
+  const f100 = lookup('fairFlood', { flv: 1.0, traySpace: 609.6 }).values
+  approx(f001.csbSI, 0.1104, 1e-3)
+  approx(f010.csbSI, 0.0939, 1e-3)
+  approx(f100.csbSI, 0.0343, 1e-3)
+  approx(f100.csbUS, 0.1127, 2e-3)
+  // Cross-check Ts = 18 in (457.2 mm) vs Kessler & Wankat (1988) 18" fit at FLV = 0.1 and 1.0
+  const f18_01 = lookup('fairFlood', { flv: 0.1, traySpace: 457.2 }).values.csbUS
+  const kw18_01 = 10 ** (-1.0262 - 0.63153 * Math.log10(0.1) - 0.20097 * Math.log10(0.1) ** 2)
+  approx(f18_01, kw18_01, kw18_01 * 0.05)
+  const f18_10 = lookup('fairFlood', { flv: 1.0, traySpace: 457.2 }).values.csbUS
+  const kw18_10 = 10 ** -1.0262
+  approx(f18_10, kw18_10, kw18_10 * 0.05)
+
+  // 2. Eckert GPDC flooding — Kessler & Wankat (1988)
+  approx(lookup('gpdc', { flv: 0.01 }).values.yFlood, 0.2070, 5e-4)
+  approx(lookup('gpdc', { flv: 0.1 }).values.yFlood, 0.1320, 5e-4)
+  approx(lookup('gpdc', { flv: 1.0 }).values.yFlood, 0.02149, 2e-4)
+  approx(lookup('gpdc', { flv: 5.0 }).values.yFlood, 0.00268, 2e-4)
+
+  // 3. Activity models reconciled with ChemSep NRTL infinite-dilution limits & Van Laar negative deviation
+  const aqPairs = [
+    ['Ethanol / Water (1 atm · ChemSep NRTL basis)', 'ethanolVLE'],
+    ['Methanol / Water (1 atm · ChemSep NRTL basis)', 'methanolVLE'],
+    ['Acetone / Water (1 atm · ChemSep NRTL basis)', 'acetoneVLE'],
+  ]
+  for (const [label, vleId] of aqPairs) {
+    const vle0 = lookup(vleId, { xi: 0 }).values
+    const vle100 = lookup(vleId, { xi: 100 }).values
+    const sup0 = globalThis.v3Supplements.activityModels(null, { xi: 0 }, (x) => Number(x.toPrecision(6)).toString()).compute(null, label)
+    const sup100 = globalThis.v3Supplements.activityModels(null, { xi: 100 }, (x) => Number(x.toPrecision(6)).toString()).compute(null, label)
+    assert.ok(sup0.includes('ChemSep NRTL'), `${label} missing NRTL comparison`)
+    const g1Inf = Number(vle0.g1.toPrecision(4))
+    const g2Inf = Number(vle100.g2.toPrecision(4))
+    assert.ok(sup0.includes(String(g1Inf).slice(0, 4)), `${label} x=0 expected g1=${g1Inf} in ${sup0}`)
+    assert.ok(sup100.includes(String(g2Inf).slice(0, 4)), `${label} x=100 expected g2=${g2Inf} in ${sup100}`)
+  }
+  // Check default Ethanol/Water table matches ethanolVLE infinite dilution exactly
+  approx(lookup('activityModels', { xi: 0 }).values.g1Marg, lookup('ethanolVLE', { xi: 0 }).values.g1, 1e-3)
+  approx(lookup('activityModels', { xi: 0 }).values.g1VL, lookup('ethanolVLE', { xi: 0 }).values.g1, 1e-3)
+  approx(lookup('activityModels', { xi: 0 }).values.g1Wil, lookup('ethanolVLE', { xi: 0 }).values.g1, 1e-2)
+  approx(lookup('activityModels', { xi: 100 }).values.g2Marg, lookup('ethanolVLE', { xi: 100 }).values.g2, 1e-3)
+  approx(lookup('activityModels', { xi: 100 }).values.g2VL, lookup('ethanolVLE', { xi: 100 }).values.g2, 1e-3)
+  approx(lookup('activityModels', { xi: 100 }).values.g2Wil, lookup('ethanolVLE', { xi: 100 }).values.g2, 1e-2)
+  // Negative-deviation Acetone/Chloroform must compute genuine Van Laar (distinct from Margules)
+  const acOut = globalThis.v3Supplements.activityModels(null, { xi: 25 }, (x) => x.toFixed(4)).compute(null, 'Acetone / Chloroform (56–65 °C)')
+  const mMatch = acOut.match(/Margules: γ₁ = ([\d.]+), γ₂ = ([\d.]+)/)
+  const vMatch = acOut.match(/Van Laar: γ₁ = ([\d.]+), γ₂ = ([\d.]+)/)
+  assert.ok(mMatch && vMatch, acOut)
+  assert.notEqual(mMatch[1], vMatch[1], `Van Laar fell back to Margules: ${acOut}`)
+
+  // 4. Rohsenow Csf (Incropera Table 10.1 / Çengel Table 10-3)
+  const rohVal = (name) => {
+    const id = globalThis.grids.rohsenow.categories.indexOf(name)
+    assert.ok(id >= 0, `Missing rohsenow entry: ${name}`)
+    return lookup('rohsenow', { rohsenowID: id }).values.csf
+  }
+  assert.equal(rohVal('Water · stainless steel (ground & polished)'), 0.008)
+  assert.equal(rohVal('Water · stainless steel (mechanically polished)'), 0.0132)
+  assert.equal(rohVal('Water · stainless steel (chemically etched)'), 0.0133)
+  assert.equal(rohVal('Water · brass'), 0.006)
+  const boilOpts = globalThis.v3Supplements.boiling(null, { dTe: 10, P: 101.325 }, String).selects[0].options
+  assert.ok(boilOpts.some(([v]) => v === '0.008'), 'boiling supplement missing 0.008 option')
+})

@@ -94,7 +94,7 @@
     sander: ['Henry’s Law Constants · Sander (2023)', 'https://webbook.nist.gov/chemistry/'],
     felderB: ['Felder, Rousseau & Bullard · Appendix B', 'https://chme.nmsu.edu/academics/courses/chme-102.html'],
     mcwilliams: ['DePriester K-Values · McWilliams (1973)', 'https://cheme.stanford.edu/'],
-    fairRef: ['Souders–Brown / Fair Flooding · McCabe-Smith', 'https://www.pvamu.edu/sites/hb2504/courses/Spring%202017/cheg%203043-p03.pdf'],
+    fairRef: ['Fair (1961) · Lygeros & Magoulas (1986)', 'https://www.pvamu.edu/sites/hb2504/courses/Spring%202017/cheg%203043-p03.pdf'],
     oconnellRef: ['O’Connell Efficiency · Kessler & Wankat', 'https://engineering.purdue.edu/ChE/'],
     weiszRef: ['Weisz–Hicks & Transport Criteria · Fogler', 'https://websites.umich.edu/~elements/5e/'],
     seborg: ['Seborg, Edgar, Mellichamp & Doyle · Process Dynamics and Control', 'https://ctms.engin.umich.edu/CTMS/'],
@@ -653,8 +653,10 @@
         options: [
           ['0.013', 'Polished copper or platinum (Csf = 0.013)'],
           ['0.0068', 'Scored copper (Csf = 0.0068)'],
-          ['0.006', 'Brass / ground stainless (Csf = 0.006)'],
-          ['0.0132', 'Chemically etched stainless (Csf = 0.0132)'],
+          ['0.006', 'Brass or nickel (Csf = 0.006)'],
+          ['0.008', 'Ground & polished stainless (Csf = 0.008)'],
+          ['0.0132', 'Mechanically polished stainless (Csf = 0.0132)'],
+          ['0.0133', 'Chemically etched stainless (Csf = 0.0133)'],
         ],
       },
     ],
@@ -915,9 +917,9 @@
       ['Water · copper (polished)', 0.013, 1.0],
       ['Water · copper (scored)', 0.0068, 1.0],
       ['Water · copper (emery polished)', 0.0128, 1.0],
-      ['Water · stainless steel (ground & polished)', 0.006, 1.0],
-      ['Water · stainless steel (chemically etched)', 0.0132, 1.0],
-      ['Water · stainless steel (mechanically polished)', 0.013, 1.0],
+      ['Water · stainless steel (ground & polished)', 0.008, 1.0],
+      ['Water · stainless steel (chemically etched)', 0.0133, 1.0],
+      ['Water · stainless steel (mechanically polished)', 0.0132, 1.0],
       ['Water · brass', 0.006, 1.0],
       ['Water · nickel', 0.006, 1.0],
       ['Water · platinum', 0.013, 1.0],
@@ -929,7 +931,7 @@
       ['Isopropanol · copper', 0.00225, 1.7],
     ],
     'roh incropera',
-    'Nucleate pool boiling constants for q″ = μl hfg [g(ρl−ρv)/σ]¹ᐟ² [cp,l ΔTe / (Csf hfg Prlⁿ)]³.',
+    'Nucleate pool boiling constants for q″ = μl hfg [g(ρl−ρv)/σ]¹ᐟ² [cp,l ΔTe / (Csf hfg Prlⁿ)]³. Values follow Incropera & DeWitt (Table 10.1) and Çengel & Ghajar (Table 10-3); ground & polished stainless steel uses Csf = 0.0080 (some earlier handbooks such as Marks’ list 0.0060).',
   )
   fields([
     ['kCu', 'Copper', 'kCu', 'W/(m·K)'],
@@ -1181,9 +1183,9 @@
     ['y200', 'ΔP = 200 Pa/m', 'Y₂₀₀'],
   ])
   function eckertFloodY(flv) {
-    // Treybal / Kessler-Wankat fit of the Eckert GPDC flooding curve (valid 0.01 <= Flv <= 10)
+    // Kessler & Wankat (1988) fit to Eckert GPDC flooding curve (0.01 <= FLV <= 5)
     const x = log10(flv)
-    return exp(-3.635 - 1.38 * x - 0.195 * x * x)
+    return 10 ** (-1.6678 - 1.085 * x - 0.29655 * x * x)
   }
   model(
     'gpdc',
@@ -1198,7 +1200,7 @@
       return [yf, yf * 0.72, yf * 0.52, yf * 0.34]
     },
     'gpdcRef',
-    'FLV = (L/G)√(ρG/ρL). Y = G′² Fp ψ μL⁰·² / [ρG (ρL−ρG) g_c]. Uses standard Eckert flooding correlation; compute G′flood below.',
+    'FLV = (L/G)√(ρG/ρL). Y = G′² Fp ψ μL⁰·² / [ρG (ρL − ρG) g] (SI: Fp in m⁻¹, μL in cP [mPa·s], ψ = ρw/ρL, g = 9.80665 m/s²). Flooding curve uses Kessler & Wankat (1988) fit to Eckert GPDC; compute G′flood below.',
     { logAxes: ['flv'], compare: true },
   )
   supplements.gpdc = (v, _, fmt) => ({
@@ -1561,14 +1563,9 @@
     ['csbUS', 'Capacity parameter (US)', 'Csb,20', 'ft/s'],
   ])
   function fairCsb(flv, tsMm) {
-    // Fit of Fair (1961) flooding curves (σ = 20 mN/m basis) for Ts in [150, 900] mm
-    const tsFt = tsMm / 304.8
-    const lf = log10(flv)
-    // At Ts = 24 in (2 ft), Csb_ft/s ≈ 0.36 at FLV=0.05..0.1, dropping to ~0.07 at FLV=1
-    const base24 = 10 ** (-0.795 - 0.505 * lf - 0.15 * lf * lf)
-    const spacingScale = (tsFt / 2) ** 0.58
-    const csb_fts = min(0.45 * spacingScale, base24 * spacingScale)
-    return [csb_fts * 0.3048, csb_fts]
+    // Lygeros & Magoulas (1986) fit to Fair (1961) flooding curves (σ = 20 mN/m, Ts in mm)
+    const csb_ms = 0.0105 + 8.127e-4 * tsMm ** 0.755 * exp(-1.463 * flv ** 0.842)
+    return [csb_ms, csb_ms / 0.3048]
   }
   model(
     'fairFlood',
@@ -1580,7 +1577,7 @@
     'csbSI csbUS',
     fairCsb,
     'fairRef',
-    'Csb,20 is based on surface tension σ = 20 mN/m and net area. Correct for actual σ using (σ/20)⁰·² and calculate flooding velocity below.',
+    'Lygeros & Magoulas (1986) fit to Fair (1961): Csb,20 [m/s] = 0.0105 + 8.127×10⁻⁴ Ts⁰·⁷⁵⁵ exp(−1.463 FLV⁰·⁸⁴²) for Ts in mm and σ = 20 mN/m on net area. Correct for actual σ using (σ/20)⁰·² below.',
     { logAxes: ['flv'] },
   )
   supplements.fairFlood = (v, _, fmt) => ({
@@ -1685,9 +1682,9 @@
 
   // 31. Activity Coefficient Models (Margules, Van Laar, Wilson)
   const actPairs = {
-    'Ethanol / Water (78–100 °C)': { mA12: 1.602, mA21: 0.794, vlA12: 1.6798, vlA21: 0.9227, wL12: 0.165, wL21: 0.895 },
-    'Methanol / Water (65–100 °C)': { mA12: 0.58, mA21: 0.46, vlA12: 0.60, vlA21: 0.48, wL12: 0.52, wL21: 0.78 },
-    'Acetone / Water (56–100 °C)': { mA12: 1.85, mA21: 1.30, vlA12: 1.92, vlA21: 1.35, wL12: 0.25, wL21: 0.62 },
+    'Ethanol / Water (1 atm · ChemSep NRTL basis)': { mA12: 1.5947, mA21: 0.9716, vlA12: 1.5947, vlA21: 0.9716, wL12: 0.247, wL21: 0.8036, vleId: 'ethanolVLE' },
+    'Methanol / Water (1 atm · ChemSep NRTL basis)': { mA12: 0.794, mA21: 0.5473, vlA12: 0.794, vlA21: 0.5473, wL12: 0.4515, wL21: 1.0013, vleId: 'methanolVLE' },
+    'Acetone / Water (1 atm · ChemSep NRTL basis)': { mA12: 2.3766, mA21: 1.8877, vlA12: 2.3766, vlA21: 1.8877, wL12: 0.1789, wL21: 0.3442, vleId: 'acetoneVLE' },
     'Acetone / Chloroform (56–65 °C)': { mA12: -0.78, mA21: -0.58, vlA12: -0.78, vlA21: -0.58, wL12: 1.52, wL21: 1.38 },
     'Benzene / Ethanol (68–80 °C)': { mA12: 1.96, mA21: 1.48, vlA12: 2.02, vlA21: 1.54, wL12: 0.28, wL21: 0.14 },
   }
@@ -1706,13 +1703,10 @@
     const g2M = exp(x1 * x1 * (p.mA21 + 2 * (p.mA12 - p.mA21) * x2))
     let g1VL = 1,
       g2VL = 1
-    if (p.vlA12 > 0 && p.vlA21 > 0) {
-      g1VL = exp(p.vlA12 / (1 + (p.vlA12 * x1) / max(1e-12, p.vlA21 * x2)) ** 2)
-      g2VL = exp(p.vlA21 / (1 + (p.vlA21 * x2) / max(1e-12, p.vlA12 * x1)) ** 2)
-      if (x1 === 0) g1VL = exp(p.vlA12)
-      if (x2 === 0) g2VL = exp(p.vlA21)
+    if (p.vlA12 * p.vlA21 > 0) {
+      g1VL = x1 === 0 ? exp(p.vlA12) : x2 === 0 ? 1 : exp(p.vlA12 / (1 + (p.vlA12 * x1) / (p.vlA21 * x2)) ** 2)
+      g2VL = x2 === 0 ? exp(p.vlA21) : x1 === 0 ? 1 : exp(p.vlA21 / (1 + (p.vlA21 * x2) / (p.vlA12 * x1)) ** 2)
     } else {
-      // Negative-deviation Van Laar / Margules fallback when parameters are negative
       g1VL = g1M
       g2VL = g2M
     }
@@ -1728,22 +1722,28 @@
     { xi: span(0, 100, 100) },
     [25],
     'g1Marg g2Marg g1VL g2VL g1Wil g2Wil',
-    (x) => evalActivity(x, actPairs['Ethanol / Water (78–100 °C)']),
+    (x) => evalActivity(x, actPairs['Ethanol / Water (1 atm · ChemSep NRTL basis)']),
     'prSrk nrtl',
-    'Main table uses Ethanol–Water parameters. Compare five binary mixtures below.',
+    'Main table uses Ethanol–Water parameters. The three aqueous mixtures match the infinite-dilution limits (ln γ₁∞, ln γ₂∞) of the site’s ChemSep NRTL VLE tables at 101.325 kPa.',
     { compare: true },
   )
   supplements.activityModels = (_, inputs, fmt) => ({
     selects: [
       {
         label: 'Binary mixture',
-        initial: 'Ethanol / Water (78–100 °C)',
+        initial: 'Ethanol / Water (1 atm · ChemSep NRTL basis)',
         options: Object.keys(actPairs).map((k) => [k, k]),
       },
     ],
     compute: (_, name) => {
-      const [g1M, g2M, g1VL, g2VL, g1W, g2W] = evalActivity(inputs.xi, actPairs[name])
-      return `Margules: γ₁ = ${fmt(g1M)}, γ₂ = ${fmt(g2M)} · Van Laar: γ₁ = ${fmt(g1VL)}, γ₂ = ${fmt(g2VL)} · Wilson: γ₁ = ${fmt(g1W)}, γ₂ = ${fmt(g2W)}`
+      const pair = actPairs[name]
+      const [g1M, g2M, g1VL, g2VL, g1W, g2W] = evalActivity(inputs.xi, pair)
+      let text = `Margules: γ₁ = ${fmt(g1M)}, γ₂ = ${fmt(g2M)} · Van Laar: γ₁ = ${fmt(g1VL)}, γ₂ = ${fmt(g2VL)} · Wilson: γ₁ = ${fmt(g1W)}, γ₂ = ${fmt(g2W)}`
+      if (pair.vleId) {
+        const nr = root.chem.lookup(pair.vleId, { xi: inputs.xi }).values
+        text += ` · ChemSep NRTL: γ₁ = ${fmt(nr.g1)}, γ₂ = ${fmt(nr.g2)}`
+      }
+      return text
     },
   })
 

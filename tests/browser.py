@@ -13,6 +13,18 @@ with sync_playwright() as pw:
         page.set_default_timeout(3000)
         page.goto(url)
         assert not errors,errors
+        assert page.inner_text('h1')=='ChemTables'
+        assert page.locator('.home-card').count()==8
+        assert not page.locator('#submit').is_visible()
+        assert page.evaluate('document.body.scrollWidth<=innerWidth'), 'home overflow'
+        page.locator('.home-card[data-group="1"]').click()
+        assert page.inner_text('h1')=='Heat Transfer' and not page.locator('#submit').is_visible()
+        page.locator('.brand').click()
+        assert page.inner_text('h1')=='ChemTables' and page.locator('.home-card').count()==8
+        page.locator('.quick-pill[data-id="steam"]').click()
+        assert '101.418' in page.inner_text('body') and page.locator('#submit').is_visible()
+        page.goto(url + '?t=steam')
+        assert not errors,errors
         assert '101.418' in page.inner_text('body')
         if w<500: page.locator('#menu').click()
         page.locator('[data-group="1"]').click()
