@@ -4,6 +4,7 @@ const { readFileSync } = require('node:fs')
 const { join } = require('node:path')
 const {
   lookup,
+  loadAllChunks,
   parseNumber,
   parseDelimited,
   parseXlsx,
@@ -14,6 +15,7 @@ const {
   batchToCsv,
   batchToXlsx,
 } = require('../js/engine.js')
+loadAllChunks()
 
 const catalog = new Function(
   'grids',

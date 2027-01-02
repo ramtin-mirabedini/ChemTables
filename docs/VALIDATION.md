@@ -87,3 +87,15 @@ Node.js reproduced the expected cell averages for 2112 sampled points.
 - **lleMibk** — wRaf 0.0111, sRaf 0.0111, xExt 0.0194, wExt 0.0139, sExt 0.00556, kDist 0.00362
 - **acetoneChloroformVLE** — T 0.000812, yi 0.00357, g1 1.69e-05, g2 2.43e-05
 - **ponchon** — T 0.0237, yWt 0.328, hLiq 0.132, hVap 5.32
+
+## v3.4.0 scientific & architecture verification
+
+- **Zero-error direct engines:** Replaced 12 static Steam/Water grids (`steam`, `steamP`, `super`, `compressed`, `wet`, and 7 legacy hidden windows) with exact analytical **IAPWS-IF97** (Regions 1–4 + B23, including Region 3 saturation from 350 to 370 °C). Replaced 7 static VLE grids (`vle`, `xy`, `hexaneVLE`, `ethanolVLE`, `methanolVLE`, `acetoneVLE`, `acetoneChloroformVLE`) with direct Antoine/IF97 + Raoult/NRTL/Margules bubble-point solvers.
+- **Official standard benchmarks (`tests/benchmarks.test.js`):**
+  - **IAPWS-IF97** Tables 5, 15, 33, 35 verified to `1e-7` relative tolerance (`1e-6` Region 3), plus Region 1/2 → Region 3 seam continuity (`349.9` vs `350.1 °C`) and phase-boundary continuity across `100–15000 kPa`.
+  - **IAPWS-2008 viscosity (R12-08):** `(298.15 K, 998 kg/m³) → 889.735100 μPa·s`, `(873.15 K, 600 kg/m³) → 77.430195 μPa·s`, `(373.15 K, 958.35 kg/m³) → ~281.75 μPa·s`.
+  - **Gibbs–Duhem consistency:** Trapezoidal integral of `ln(γ₁/γ₂)` over `x₁ ∈ [0.005, 0.995]` within `< 0.015` across Margules, Van Laar, Wilson (`ethanol–water`), and `acetone–chloroform`.
+  - **Reference dataset audit:** **131/131** critical entries satisfy `|Pc·Vc/(R·Tc) − Zc| < 1e-3`; **82/82** Poling ideal-gas `Cp` polynomials valid and matched to NIST 298.15 K anchors (`< 0.5%`); **82/82** Antoine bounds valid and all 8 primary liquids match CoolProp normal boiling points within `0.3 °C` (note: cryogenic gases `Deuterium`, `Helium`, `Hydrogen`, and `CycloPropane`/`Propyne`/`SulfurHexafluoride` have known Antoine-vs-NBP catalog differences documented from upstream Poling/Chemicals data).
+- **Numerical engine:** Added Fritsch–Carlson monotone cubic Hermite (**`PCHIP`**) and **Tensor-PCHIP** 2D interpolation (`js/engine.js`, opt-in via `{ mode: 'pchip' }` / `lookupPchip`).
+- **Payload reduction:** Initial data dropped from **`11.53 MB` → `81.7 KB`** (`core.js` `77.3 KB` + `manifest.js` `4.4 KB`); initial page load (`HTML + CSS + JS + Core`) dropped to **`389.5 KB`** (`-96.7%`); total chunked data dropped to **`3.84 MB`** (`-66.7%`); standalone `ChemTables-v3.html` dropped from **`12.40 MB` → `4.72 MB`** (`-61.9%`).
+- **AI-ready discovery:** Auto-generated `llms.txt`, `api/catalog.min.json`, and zero-DOM headless engine API (`search`, `validate`, `compute`, `inverseQuery`).

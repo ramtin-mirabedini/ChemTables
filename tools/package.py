@@ -14,8 +14,8 @@ def read(path):
 html = read("index.html")
 scripts = re.findall(r'<script defer src="([^"]+)"></script>', html)
 assert scripts == [
-    "data/grids.js",
-    "data/grids_v3.js",
+    "data/core.js",
+    "data/manifest.js",
     "js/models.js",
     "js/v3.js",
     "js/engine.js",
@@ -24,6 +24,8 @@ assert scripts == [
     "js/app.js",
     "js/chart.js",
 ]
+chunk_scripts = [f.relative_to(root).as_posix() for f in sorted((root / "data/chunks").glob("g*.js"))]
+bundle_scripts = ["data/core.js", "data/manifest.js", *chunk_scripts, *scripts[2:]]
 html = re.sub(r'<script defer src="[^"]+"></script>', "", html)
 html = html.replace('<link rel="manifest" href="manifest.webmanifest" />\n', "")
 html = html.replace('<link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />\n', "")
@@ -32,7 +34,7 @@ html = html.replace('<link rel="stylesheet" href="css/styles.css" />', "<style>"
 html = html.replace('href="./index.html"', 'href="./ChemTables-v3.html"')
 notices = "\n".join(f.read_text(encoding="utf8") for f in sorted((root / "assets/licenses").glob("*.txt")))
 end = "<!-- " + notices.replace("--", "—") + " -->\n" + "".join(
-    "<script>\n" + read(p) + "\n</script>\n" for p in scripts
+    "<script>\n" + read(p) + "\n</script>\n" for p in bundle_scripts
 )
 html = html.replace("</body>", end + "</body>")
 mimes = {".svg": "image/svg+xml", ".webp": "image/webp", ".woff2": "font/woff2"}

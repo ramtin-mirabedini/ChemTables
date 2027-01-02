@@ -69,14 +69,15 @@
   }
   function registerGrid(id, group, title, description, defaults, ref, note = '', more = {}) {
     const g = root.grids[id]
-    if (!g) return
+    const m = root.gridManifest?.[id]
+    if (!g && !m) return
     defs[id] = {
       id,
       group,
       title,
       description,
       defaults,
-      plot: g.cols[0],
+      plot: g ? g.cols[0] : m.plot,
       refs: ref.split(' '),
       note,
       ...more,
@@ -342,6 +343,31 @@
     }
     return if97Region3Eval(rho, T)
   }
+  // IAPWS Formulation 2008 for the Viscosity of Ordinary Water Substance (returns Pa·s)
+  const IAPWS_VISC_H = [
+    [0, 0, 0.520094], [1, 0, 0.0850895], [2, 0, -1.08374], [3, 0, -0.289555],
+    [0, 1, 0.222531], [1, 1, 0.999115], [2, 1, 1.88797], [3, 1, 1.26613], [5, 1, 0.120573],
+    [0, 2, -0.281378], [1, 2, -0.906851], [2, 2, -0.772479], [3, 2, -0.489837], [4, 2, -0.25704],
+    [0, 3, 0.161913], [1, 3, 0.257399],
+    [0, 4, -0.0325372], [3, 4, 0.0698452], [4, 5, 0.00872102],
+    [3, 6, -0.00435673], [5, 6, -0.000593264],
+  ]
+  function if97Viscosity(T_K, rho) {
+    const Tbar = T_K / 647.096
+    const mu0 =
+      1e-6 *
+      ((100 * sqrt(Tbar)) /
+        (1.67752 + 2.20462 / Tbar + 0.6366564 / (Tbar * Tbar) - 0.241605 / Tbar ** 3))
+    const d = rho / 322
+    const invT = 1 / Tbar - 1
+    const dm1 = d - 1
+    let sum = 0
+    for (let k = 0; k < IAPWS_VISC_H.length; k++) {
+      const [i, j, hij] = IAPWS_VISC_H[k]
+      sum += hij * invT ** i * dm1 ** j
+    }
+    return mu0 * exp(d * sum)
+  }
   function waterSteamLookup(t, p) {
     const T = t + 273.15,
       P = p / 1000
@@ -357,6 +383,257 @@
       res = if97Region3(T, P)
     }
     return [res.v, res.rho, res.h, res.u, res.s, res.cp, tsat]
+  }
+  function if97Region3SatBranch(T, P, isLiquid) {
+    let lo, hi
+    if (isLiquid) {
+      // Liquid branch (rho > rho_c): scan downward from dense compressed liquid
+      hi = 680
+      lo = IF97_RHOC
+      let prevR = hi,
+        prevP = if97Region3Eval(hi, T).P
+      for (let r = hi - 2; r >= 330; r -= 2) {
+        const cur = if97Region3Eval(r, T)
+        if (cur.dPdrho <= 0) break
+        if (cur.P <= P && prevP >= P) {
+          lo = r
+          hi = prevR
+          break
+        }
+        prevR = r
+        prevP = cur.P
+      }
+    } else {
+      // Vapor branch (rho < rho_c): scan upward from low-density vapor
+      lo = 60
+      hi = IF97_RHOC
+      let prevR = lo,
+        prevP = if97Region3Eval(lo, T).P
+      for (let r = lo + 2; r <= 315; r += 2) {
+        const cur = if97Region3Eval(r, T)
+        if (cur.dPdrho <= 0) break
+        if (cur.P >= P && prevP <= P) {
+          lo = prevR
+          hi = r
+          break
+        }
+        prevR = r
+        prevP = cur.P
+      }
+    }
+    let rho = 0.5 * (lo + hi)
+    for (let k = 0; k < 60; k++) {
+      const ev = if97Region3Eval(rho, T)
+      const err = ev.P - P
+      if (abs(err) <= 1e-11 * P) return ev
+      if (err < 0) lo = rho
+      else hi = rho
+      const next = ev.dPdrho > 0 ? rho - err / ev.dPdrho : 0.5 * (lo + hi)
+      rho = next > lo && next < hi ? next : 0.5 * (lo + hi)
+    }
+    return if97Region3Eval(rho, T)
+  }
+  function if97Sat(T_K) {
+    const P_MPa = if97Psat(T_K)
+    const liq = T_K <= 623.15 ? if97Region1(T_K, P_MPa) : if97Region3SatBranch(T_K, P_MPa, true)
+    const vap = T_K <= 623.15 ? if97Region2(T_K, P_MPa) : if97Region3SatBranch(T_K, P_MPa, false)
+    return {
+      P: P_MPa * 1000,
+      vf: liq.v,
+      rhof: liq.rho,
+      hf: liq.h,
+      uf: liq.u,
+      sf: liq.s,
+      vg: vap.v,
+      rhog: vap.rho,
+      hg: vap.h,
+      ug: vap.u,
+      sg: vap.s,
+      hfg: vap.h - liq.h,
+    }
+  }
+  function if97SinglePhase(tC, pKpa, withBeta = false) {
+    const res = waterSteamLookup(tC, pKpa)
+    if (res[0] === null) return Array(withBeta ? 7 : 6).fill(null)
+    if (!withBeta) return res.slice(0, 6)
+    const vm = waterSteamLookup(tC - 0.05, pKpa)[0]
+    const vp = waterSteamLookup(tC + 0.05, pKpa)[0]
+    const beta = vm !== null && vp !== null ? (vp - vm) / (0.1 * res[0]) : null
+    return [...res.slice(0, 6), beta]
+  }
+  function directGrid(axes, cols, evaluate, logAxesList) {
+    const names = Object.keys(axes)
+    let cache
+    const g = {
+      axes,
+      cols,
+      evaluate,
+      get rows() {
+        if (!cache) {
+          cache = []
+          for (const x of axes[names[0]])
+            for (const y of axes[names[1]] || [undefined]) {
+              const inp = names.length === 1 ? { [names[0]]: x } : { [names[0]]: x, [names[1]]: y }
+              const vals = evaluate(inp)
+              cache.push(vals.map((v) => (v !== null && Number.isFinite(v) ? v : null)))
+            }
+        }
+        return cache
+      },
+    }
+    if (logAxesList) g.logAxes = logAxesList
+    return g
+  }
+  // Replace all 12 static Steam/Water grids with exact analytical IAPWS-IF97 evaluation (0 KB static data)
+  const satTAxis = [0.01, ...Array.from({ length: 370 }, (_, i) => i + 1)]
+  const satPAxis = [
+    ...Array.from(
+      new Set([
+        ...geom(1, 21000, 180).map((p) => Number(p.toPrecision(6))),
+        101.325, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 4000, 5000, 8000, 10000, 15000, 20000,
+      ]),
+    ),
+  ].sort((a, b) => a - b)
+  root.grids.steam = directGrid(
+    { T: satTAxis },
+    ['P', 'vf', 'rhof', 'hf', 'uf', 'sf', 'vg', 'rhog', 'hg', 'ug', 'sg', 'hfg'],
+    ({ T }) => {
+      const s = if97Sat(T + 273.15)
+      return [s.P, s.vf, s.rhof, s.hf, s.uf, s.sf, s.vg, s.rhog, s.hg, s.ug, s.sg, s.hfg]
+    },
+  )
+  root.grids.steamP = directGrid(
+    { P: satPAxis },
+    ['T', 'vf', 'rhof', 'hf', 'uf', 'sf', 'vg', 'rhog', 'hg', 'ug', 'sg', 'hfg'],
+    ({ P }) => {
+      const T_K = if97Tsat(P / 1000)
+      const s = if97Sat(T_K)
+      return [T_K - 273.15, s.vf, s.rhof, s.hf, s.uf, s.sf, s.vg, s.rhog, s.hg, s.ug, s.sg, s.hfg]
+    },
+    ['P'],
+  )
+  root.grids.super = directGrid(
+    { T: span(200, 600, 80), P: span(50, 1500, 58) },
+    ['v', 'rho', 'h', 'u', 's', 'cp'],
+    ({ T, P }) => if97SinglePhase(T, P),
+  )
+  root.grids.compressed = directGrid(
+    { T: span(5, 180, 35), P: span(1100, 10000, 89) },
+    ['v', 'rho', 'h', 'u', 's', 'cp'],
+    ({ T, P }) => if97SinglePhase(T, P),
+  )
+  root.grids.wet = directGrid(
+    { T: span(5, 350, 69), q: span(0, 100, 20) },
+    ['P', 'v', 'h', 'u', 's'],
+    ({ T, q }) => {
+      const s = if97Sat(T + 273.15)
+      const x = q / 100
+      return [
+        s.P,
+        s.vf + x * (s.vg - s.vf),
+        s.hf + x * s.hfg,
+        s.uf + x * (s.ug - s.uf),
+        s.sf + x * (s.sg - s.sf),
+      ]
+    },
+  )
+  for (const [id, tLo, tHi, tSteps, pLo, pHi, pSteps] of [
+    ['lowSteam', 105, 200, 19, 5, 115, 22],
+    ['midSteam', 265, 600, 67, 1500, 5000, 35],
+    ['highSteam', 345, 700, 71, 5000, 15000, 40],
+    ['powerSteam', 400, 800, 80, 15000, 30000, 30],
+    ['coldWater', 5, 95, 18, 100, 1100, 20],
+    ['warmWater', 5, 250, 49, 4000, 9000, 25],
+    ['hotWater', 5, 300, 59, 9000, 30000, 42],
+  ]) {
+    root.grids[id] = directGrid(
+      { T: span(tLo, tHi, tSteps), P: span(pLo, pHi, pSteps) },
+      ['v', 'rho', 'h', 'u', 's', 'cp', 'beta'],
+      ({ T, P }) => if97SinglePhase(T, P, true),
+    )
+  }
+
+  // Replace all 7 static VLE grids with direct Antoine/IF97 + Raoult/NRTL/Margules solvers
+  function antoinePsatKpa(name, tC) {
+    const T_K = tC + 273.15
+    if (name === 'Water') return if97Psat(T_K) * 1000
+    if (name === 'Chloroform') return 10 ** (4.20772 - 1233.129 / (T_K - 40.953)) * 100
+    const idx = root.grids.antoine.categories.indexOf(name)
+    const [A, B, C] = root.grids.antoine.rows[idx]
+    return 10 ** (A - B / (T_K + C)) / 1000
+  }
+  function nrtlGamma(nrtlName, x1, tC) {
+    const T = tC + 273.15
+    const x2 = 1 - x1
+    const idx = root.grids.nrtl.categories.indexOf(nrtlName)
+    const [b12, b21, a] = root.grids.nrtl.rows[idx]
+    const t12 = b12 / T,
+      t21 = b21 / T
+    const G12 = exp(-a * t12),
+      G21 = exp(-a * t21)
+    const ln1 = x2 * x2 * (t21 * (G21 / (x1 + x2 * G21)) ** 2 + (t12 * G12) / (x2 + x1 * G12) ** 2)
+    const ln2 = x1 * x1 * (t12 * (G12 / (x2 + x1 * G12)) ** 2 + (t21 * G21) / (x1 + x2 * G21) ** 2)
+    return [exp(ln1), exp(ln2)]
+  }
+  function solveBubbleVLE(c1, c2, gammaFn, xiPct, P_kPa = 101.325, tLo = 30, tHi = 135) {
+    const x1 = xiPct / 100,
+      x2 = 1 - x1
+    let lo = tLo,
+      hi = tHi
+    for (let i = 0; i < 60; i++) {
+      const m = 0.5 * (lo + hi)
+      const [g1, g2] = gammaFn(x1, m)
+      const pTot = x1 * g1 * antoinePsatKpa(c1, m) + x2 * g2 * antoinePsatKpa(c2, m)
+      if (pTot < P_kPa) lo = m
+      else hi = m
+    }
+    const T = 0.5 * (lo + hi)
+    const [g1, g2] = gammaFn(x1, T)
+    const p1 = x1 * g1 * antoinePsatKpa(c1, T)
+    const p2 = x2 * g2 * antoinePsatKpa(c2, T)
+    const yi = (100 * p1) / (p1 + p2)
+    return { T, yi, g1, g2, p1sat: antoinePsatKpa(c1, T), p2sat: antoinePsatKpa(c2, T) }
+  }
+  root.grids.vle = directGrid(
+    { T: span(20, 150, 65), x: span(0, 100, 50) },
+    ['bubble', 'y', 'volatility'],
+    ({ T, x }) => {
+      const x1 = x / 100
+      const p1 = antoinePsatKpa('Benzene', T),
+        p2 = antoinePsatKpa('Toluene', T)
+      const pBub = x1 * p1 + (1 - x1) * p2
+      return [pBub, (100 * x1 * p1) / pBub, p1 / p2]
+    },
+  )
+  root.grids.xy = directGrid(
+    { x: span(0, 100, 100) },
+    ['T', 'y', 'volatility'],
+    ({ x }) => {
+      const r = solveBubbleVLE('Benzene', 'Toluene', () => [1, 1], x, 101.325, 60, 130)
+      return [r.T, r.yi, r.p1sat / r.p2sat]
+    },
+  )
+  root.grids.hexaneVLE = directGrid(
+    { xi: span(0, 100, 100) },
+    ['T', 'yi', 'g1', 'g2'],
+    ({ xi }) => {
+      const r = solveBubbleVLE('n-Hexane', 'n-Heptane', () => [1, 1], xi, 101.325, 50, 120)
+      return [r.T, r.yi, 1, 1]
+    },
+  )
+  for (const [id, comp1, nrtlName] of [
+    ['ethanolVLE', 'Ethanol', 'Ethanol / Water'],
+    ['methanolVLE', 'Methanol', 'Methanol / Water'],
+    ['acetoneVLE', 'Acetone', 'Acetone / Water'],
+  ]) {
+    root.grids[id] = directGrid(
+      { xi: span(0, 100, 100) },
+      ['T', 'yi', 'g1', 'g2'],
+      ({ xi }) => {
+        const r = solveBubbleVLE(comp1, 'Water', (x1, t) => nrtlGamma(nrtlName, x1, t), xi, 101.325, 45, 115)
+        return [r.T, r.yi, r.g1, r.g2]
+      },
+    )
   }
   model(
     'waterSteam',
@@ -556,6 +833,14 @@
     ['nuCondH', 'Horizontal N-tube Nu*', 'Nuₕ*'],
     ['tubeRatio', 'Row reduction factor', 'hɴ/h₁'],
   ])
+  function condVerticalNu(re, prL) {
+    // Çengel/Incropera vertical plate correlations (Labuntsov turbulent branch, Eq. 10.45)
+    return re <= 30
+      ? 1.47 * re ** (-1 / 3)
+      : re <= 1800
+        ? re / (1.08 * re ** 1.22 - 5.2)
+        : re / (8750 + 58 * prL ** -0.5 * (re ** 0.75 - 253))
+  }
   model(
     'condensation',
     1,
@@ -565,21 +850,28 @@
     [200, 4],
     'nuCondV nuCondH tubeRatio',
     (re, n) => {
-      // Çengel/Incropera vertical plate correlations (Pr_l ~ 2 reference for turbulent branch)
-      const nuV =
-        re <= 30
-          ? 1.47 * re ** (-1 / 3)
-          : re <= 1800
-            ? re / (1.08 * re ** 1.22 - 5.2)
-            : re / (8750 + 58 * 2 ** -0.5 * (re ** 0.75 - 253))
+      const nuV = condVerticalNu(re, 2)
       const nuH1 = 1.51 * re ** (-1 / 3)
       const ratio = n ** (-0.25)
       return [nuV, nuH1 * ratio, ratio]
     },
     'incropera',
-    'Nu* = h(ν²/g)¹ᐟ³/k. Vertical plate transitions at Reδ = 30 (wavy) and 1800 (turbulent, evaluated at Prl = 2). Horizontal bank uses Nusselt N⁻¹ᐟ⁴ correction.',
+    'Nu* = h(ν²/g)¹ᐟ³/k. Vertical plate transitions at Reδ = 30 (wavy) and 1800 (turbulent; main table uses Prl = 2, adjustable below). Horizontal bank uses Nusselt N⁻¹ᐟ⁴ correction.',
     { logAxes: ['reFilm'] },
   )
+  supplements.condensation = (_, inputs, fmt) => ({
+    label: 'Liquid Prandtl number (Prl, turbulent branch Reδ > 1800)',
+    initial: 2.0,
+    compute: (prL) => {
+      if (prL < 0.5 || prL > 50) return 'Use Prl between 0.5 and 50.'
+      const nuV = condVerticalNu(inputs.reFilm, prL)
+      const note =
+        inputs.reFilm <= 1800
+          ? ' (laminar/wavy regime is independent of Prl)'
+          : ` (turbulent Labuntsov branch at Prl = ${fmt(prL)})`
+      return `Vertical plate Nu* = ${fmt(nuV)}${note}`
+    },
+  })
 
   // 6. Water Pool Boiling & Zuber CHF
   fields([
@@ -601,27 +893,22 @@
     return HOT_WATER_PR[i] + (position - i) * (HOT_WATER_PR[i + 1] - HOT_WATER_PR[i])
   }
   function waterBoiling(dte, p) {
-    const sat = root.chem.lookup('steamP', { P: p }).values
-    const tsat = sat.T
-    // Surface tension of water from CoolProp 'surface' grid (1..110 C) or Carruthers/IAPWS fit up to Tc=373.95 C
-    const sigma =
-      tsat <= 110 && tsat >= 1
-        ? root.chem.lookup('surface', { T: tsat }).values.sigWater / 1000
-        : 0.2358 * (1 - (tsat + 273.15) / 647.096) ** 1.256 * (1 - 0.625 * (1 - (tsat + 273.15) / 647.096))
-    // Saturated liquid water properties (Pr_l, mu_l, cp_l)
-    const mu_l =
-      tsat <= 99
-        ? root.chem.lookup('water', { T: tsat }).values.mu / 1000
-        : 2.414e-5 * 10 ** (247.8 / (tsat + 133.15))
+    const P_MPa = p / 1000
+    const T_K = if97Tsat(P_MPa)
+    const tsat = T_K - 273.15
+    const liq = if97Region1(T_K, P_MPa)
+    const vap = if97Region2(T_K, P_MPa)
+    // Official IAPWS R1-76 surface tension of water (N/m)
+    const tau = 1 - T_K / IF97_TC
+    const sigma = 0.2358 * tau ** 1.256 * (1 - 0.625 * tau)
+    // Saturated liquid water dynamic viscosity via official IAPWS-2008 formulation (Pa·s)
+    const mu_l = if97Viscosity(T_K, liq.rho)
     const pr_l = tsat <= 99 ? root.chem.lookup('water', { T: tsat }).values.Pr : hotWaterPr(tsat)
-    const cp_l =
-      tsat <= 99
-        ? root.chem.lookup('water', { T: tsat }).values.cp * 1000
-        : if97Region1(tsat + 273.15 - 0.1, p / 1000).cp * 1000
+    const cp_l = liq.cp * 1000
     const g = 9.80665
-    const hfg = sat.hfg * 1000
-    const rhof = sat.rhof,
-      rhog = sat.rhog
+    const hfg = (vap.h - liq.h) * 1000
+    const rhof = liq.rho,
+      rhog = vap.rho
     const qCHF_W = 0.149 * hfg * rhog * ((sigma * g * (rhof - rhog)) / (rhog * rhog)) ** 0.25
     const qNuc = (csf, nExp) =>
       mu_l * hfg * sqrt((g * (rhof - rhog)) / sigma) * ((cp_l * dte) / (csf * hfg * pr_l ** nExp)) ** 3
@@ -730,7 +1017,7 @@
     'diskSemiS rectSemiS sqWallS buriedDiskS',
     (x) => [2, PI / log(4 * x), (2 * PI) / log(1.08 * x), 4 / (1 - 1 / (2 * PI * x))],
     'conduction',
-    'X = L/w (strip on semi-infinite medium), W/D (circular pipe in square solid), or z/D (buried disk depth/diameter). Reference constants: wall corner S = 0.54L; wall edge S = 0.15D.',
+    'X = L/w (flush strip on semi-infinite surface), W/D (circular pipe in square solid), or z/D (buried disk depth/diameter). Flush strip uses single-sided S/L = π / ln(4L/w) (buried strip in an infinite medium is 2× larger). Reference constants: wall corner S = 0.54L; wall edge S = 0.15D.',
     { logAxes: ['Xg'] },
   )
 
@@ -741,6 +1028,12 @@
     ['enclHoriz', 'Horizontal enclosure', 'Nuₕₑ'],
     ['enclVert', 'Vertical enclosure (H/L=10)', 'Nuᵥₑ'],
   ])
+  function vertEnclNu(ra, pr, aspectHL) {
+    if (ra < 1e3) return 1
+    if (aspectHL < 2) return max(1, 0.18 * ((pr / (0.2 + pr)) * ra) ** 0.29)
+    if (aspectHL <= 10) return max(1, 0.22 * ((pr / (0.2 + pr)) * ra) ** 0.28 * aspectHL ** -0.25)
+    return max(1, 0.42 * ra ** 0.25 * pr ** 0.012 * aspectHL ** -0.3)
+  }
   model(
     'naturalHoriz',
     1,
@@ -750,22 +1043,33 @@
     [1e6, 0.71],
     'horizUp horizDown enclHoriz enclVert',
     (ra, pr) => {
-      // Incropera Ch. 9: Horizontal plates (Lc = As/P)
-      const up = ra <= 1e7 ? 0.54 * ra ** 0.25 : 0.15 * ra ** (1 / 3)
-      const down = 0.27 * ra ** 0.25 // valid 1e5..1e10 (extended smoothly)
+      // Incropera 7th/8th ed. Ch. 9: Horizontal plates (Lc = As/P)
+      const up = ra < 1e4 ? null : ra <= 1e7 ? 0.54 * ra ** 0.25 : 0.15 * ra ** (1 / 3)
+      const down = ra >= 1e4 && ra <= 1e9 ? 0.52 * ra ** 0.2 : null
       // Horizontal enclosure heated from below (Globe-Dropkin, valid 3e5..7e9)
       const enclH = ra < 1708 ? 1 : max(1, 0.069 * ra ** (1 / 3) * pr ** 0.074)
-      // Vertical enclosure at aspect ratio H/L = 10 (MacGregor-Emery / Berkovsky-Polevikov)
-      const enclV =
-        ra < 1e3
-          ? 1
-          : max(1, 0.22 * ((pr / (0.2 + pr)) * ra) ** 0.28 * 10 ** -0.25)
+      // Vertical enclosure at aspect ratio H/L = 10 (Berkovsky–Polevikov, Eq. 9.51)
+      const enclV = vertEnclNu(ra, pr, 10)
       return [up, down, enclH, enclV]
     },
     'free incropera',
-    'Horizontal plates use characteristic length Lc = As/P. Enclosures use gap thickness L; H/L = 10 for the vertical cavity.',
+    'Horizontal plates use Lc = As/P. Heated-down / cooled-up uses Incropera 7th/8th ed. Eq. 9.32 (0.52 Ra¹ᐟ⁵ for 10⁴ ≤ Ra ≤ 10⁹; older editions list 0.27 Ra¹ᐟ⁴). Enclosures use gap L; vertical H/L = 10 default (adjustable below, 1–40).',
     { logAxes: ['Ra'], compare: true },
   )
+  supplements.naturalHoriz = (_, inputs, fmt) => ({
+    label: 'Vertical enclosure aspect ratio (H/L, 1–40)',
+    initial: 10,
+    compute: (hl) => {
+      if (hl < 1 || hl > 40) return 'Use H/L between 1 and 40.'
+      const regime =
+        hl < 2
+          ? 'Berkovsky–Polevikov (1 ≤ H/L < 2)'
+          : hl <= 10
+            ? 'Berkovsky–Polevikov (2 ≤ H/L ≤ 10)'
+            : 'MacGregor–Emery (10 < H/L ≤ 40)'
+      return `Vertical enclosure Nu = ${fmt(vertEnclNu(inputs.Ra, inputs.Pr, hl))} (${regime})`
+    },
+  })
 
   // 10. Hilpert Cylinder Crossflow
   fields([
@@ -982,13 +1286,15 @@
         (2.6 * (re / 5)) / (1 + (re / 5) ** 1.52) +
         (0.411 * (re / 2.63e5) ** -7.94) / (1 + (re / 2.63e5) ** -8) +
         (0.25 * (re / 1e6)) / (1 + re / 1e6)
-      // Morrison / White infinite cylinder normal to flow (valid Re > 1)
+      // Sucker & Brauer (1975) smooth infinite cylinder normal to flow (1e-4 <= Re <= 2e5)
       const cdCyl =
-        re < 1 ? null : 1 + 10 / re ** 0.67 + (re > 1e5 ? -0.8 / (1 + (3.5e5 / re) ** 8) : 0)
+        re > 2e5
+          ? null
+          : 1.18 + 6.8 / re ** 0.89 + 1.96 / sqrt(re) - (0.0004 * re) / (1 + 3.64e-7 * re * re)
       return [cdSph, cdCyl, diskDrag(re)]
     },
     'morrison drag',
-    'Morrison full-range sphere correlation (captures drag crisis near Re ≈ 3×10⁵), infinite cylinder normal to flow (Re > 1), and thin disk normal to flow.',
+    'Morrison (2013) sphere correlation (captures drag crisis near Re ≈ 3×10⁵), Sucker & Brauer (1975) smooth cylinder normal to flow (Re ≤ 2×10⁵; dashes above onset of roughness-sensitive drag crisis), and Clift–Grace–Weber (1978) thin disk.',
     { logAxes: ['Re'], compare: true },
   )
 
@@ -1012,13 +1318,13 @@
     [2e5, 0.5],
     'cdVenturi cdNozzle expFactor',
     (re, beta) => {
-      // ISO 5167 Classical Venturi (machined convergent) ~ 0.995; ASME Long-Radius Nozzle
-      const cdV = re >= 2e5 ? 0.995 : 0.985 + 0.01 * ((re - 1e4) / 1.9e5)
+      // ISO 5167-4 Classical Venturi (machined convergent: 2e5 <= Re <= 1e6, 0.4 <= beta <= 0.75)
+      const cdV = re >= 2e5 && re <= 1e6 && beta >= 0.4 && beta <= 0.75 ? 0.995 : null
       const cdN = 0.9965 - 0.00653 * sqrt((1e6 * beta) / re)
       return [cdV, cdN, gasExpansionY(beta, 0.9, 1.4)]
     },
     'iso5167',
-    'Use pipe Reynolds number and β = d/D. Main table evaluates Y at P₂/P₁ = 0.9, γ = 1.4; vary P₂/P₁ below.',
+    'ISO 5167-4 machined-convergent Classical Venturi requires 2×10⁵ ≤ Re ≤ 10⁶ and 0.4 ≤ β ≤ 0.75 (Cd = 0.995; dashes outside standard bounds). ASME long-radius nozzle and gas expansion factor Y evaluate at P₂/P₁ = 0.9, γ = 1.4; vary P₂/P₁ below.',
     { logAxes: ['Re'] },
   )
   supplements.flowMeters = (_, inputs, fmt) => ({
@@ -1067,14 +1373,29 @@
     { logAxes: ['archimedes'], compare: true },
   )
 
-  // 15. NPSH & Cavitation Vapor Head Helper
+  // 15. NPSH & Cavitation Vapor Head Helper (IAPWS-IF97 water + Rackett/Yamada–Gunn CoolProp fluids)
   const npshFluids = [
-    ['Water', 'pw', 1000, -0.45],
-    ['Ethanol', 'pe', 806, -0.85],
-    ['Methanol', 'pm', 810, -0.92],
-    ['Benzene', 'pb', 900, -1.06],
-    ['Toluene', 'pt', 885, -0.93],
+    ['Water', 'pw'],
+    ['Ethanol', 'pe'],
+    ['Methanol', 'pm'],
+    ['Benzene', 'pb'],
+    ['Toluene', 'pt'],
   ]
+  function npshLiquidRho(i, tC) {
+    const T_K = tC + 273.15
+    if (i === 0) {
+      const pSatMPa = if97Psat(T_K)
+      return if97Region1(T_K, max(pSatMPa, 0.101325)).rho
+    }
+    const name = npshFluids[i][0]
+    const ci = root.grids.critical.categories.indexOf(name)
+    const vi = root.grids.volumes.categories.indexOf(name)
+    const [tc, , , , omega, mw] = root.grids.critical.rows[ci]
+    const [tb, vb] = root.grids.volumes.rows[vi]
+    const zra = 0.29056 - 0.08775 * omega
+    const vSat = vb * zra ** ((1 - T_K / tc) ** (2 / 7) - (1 - tb / tc) ** (2 / 7))
+    return (mw / vSat) * 1000
+  }
   fields(npshFluids.map(([name], i) => ['hv' + i, name + ' vapor head', 'hᵥ,' + (i + 1), 'm']))
   model(
     'npsh',
@@ -1086,13 +1407,13 @@
     'hv0 hv1 hv2 hv3 hv4',
     (t) => {
       const pv = root.chem.lookup('solvents', { T: t }).values
-      return npshFluids.map(([, pcol, rho0, drho]) => {
-        const rho = rho0 + drho * t
+      return npshFluids.map(([, pcol], i) => {
+        const rho = npshLiquidRho(i, t)
         return (pv[pcol] * 1000) / (rho * 9.80665)
       })
     },
-    'cp',
-    'Vapor head hᵥ = Pv/(ρg). For NPSHa = (Psurf − Pv)/(ρg) + z_static − h_f, enter suction pressure below.',
+    'if97 cp',
+    'Vapor head hᵥ = Pv/(ρg). Liquid densities use IAPWS-IF97 for water and the Yamada–Gunn / Rackett equation anchored to CoolProp critical/boiling data for organic liquids. Enter suction pressure below.',
     { compare: true },
   )
   supplements.npsh = (v, inputs, fmt) => ({
@@ -1107,11 +1428,10 @@
     initial: 101.325,
     compute: (psurf, idxStr) => {
       const i = Number(idxStr)
-      const [, , rho0, drho] = npshFluids[i]
-      const rho = rho0 + drho * inputs.T
+      const rho = npshLiquidRho(i, inputs.T)
       const hs = (psurf * 1000) / (rho * 9.80665)
       const hv = v['hv' + i]
-      return `ρ ≈ ${fmt(rho)} kg/m³ · Psurf/(ρg) = ${fmt(hs)} m · Vapor head hᵥ = ${fmt(hv)} m · Base NPSHa (z=0, hf=0) = ${fmt(hs - hv)} m`
+      return `ρ = ${fmt(rho)} kg/m³ · Psurf/(ρg) = ${fmt(hs)} m · Vapor head hᵥ = ${fmt(hv)} m · Base NPSHa (z=0, hf=0) = ${fmt(hs - hv)} m`
     },
   })
 
@@ -1174,13 +1494,13 @@
   // D. MASS TRANSFER (Group 3)
   // =========================================================================
 
-  // 17. Eckert / GPDC Packed-Tower Flooding & Pressure Drop
+  // 17. Eckert / GPDC Packed-Tower Flooding & Design Approach Curves
   fields([
     ['flv', 'Flow parameter', 'FLV'],
     ['yFlood', 'Flooding ordinate', 'Yflood'],
-    ['y800', 'ΔP = 800 Pa/m', 'Y₈₀₀'],
-    ['y400', 'ΔP = 400 Pa/m', 'Y₄₀₀'],
-    ['y200', 'ΔP = 200 Pa/m', 'Y₂₀₀'],
+    ['y80', '80% flood velocity', 'Y₈₀%'],
+    ['y70', '70% flood velocity', 'Y₇₀%'],
+    ['y60', '60% flood velocity', 'Y₆₀%'],
   ])
   function eckertFloodY(flv) {
     // Kessler & Wankat (1988) fit to Eckert GPDC flooding curve (0.01 <= FLV <= 5)
@@ -1191,16 +1511,16 @@
     'gpdc',
     3,
     'Eckert GPDC Flooding Chart',
-    'Packed-tower flooding and constant pressure-drop ordinates vs flow parameter.',
+    'Packed-tower flooding and percent-of-flood velocity ordinates (Y ∝ G′²) vs flow parameter.',
     { flv: geom(0.01, 5, 80) },
     [0.1],
-    'yFlood y800 y400 y200',
+    'yFlood y80 y70 y60',
     (flv) => {
       const yf = eckertFloodY(flv)
-      return [yf, yf * 0.72, yf * 0.52, yf * 0.34]
+      return [yf, yf * 0.64, yf * 0.49, yf * 0.36]
     },
     'gpdcRef',
-    'FLV = (L/G)√(ρG/ρL). Y = G′² Fp ψ μL⁰·² / [ρG (ρL − ρG) g] (SI: Fp in m⁻¹, μL in cP [mPa·s], ψ = ρw/ρL, g = 9.80665 m/s²). Flooding curve uses Kessler & Wankat (1988) fit to Eckert GPDC; compute G′flood below.',
+    'FLV = (L/G)√(ρG/ρL). Y = G′² Fp ψ μL⁰·² / [ρG (ρL − ρG) g] (SI: Fp in m⁻¹, μL in cP [mPa·s], ψ = ρw/ρL, g = 9.80665 m/s²). Flooding curve uses Kessler & Wankat (1988) fit to Eckert GPDC; approach curves satisfy Y = (f_flood)² Yflood exactly. Compute G′flood and Kister–Gill ΔP_flood below.',
     { logAxes: ['flv'], compare: true },
   )
   supplements.gpdc = (v, _, fmt) => ({
@@ -1208,9 +1528,12 @@
     initial: 170,
     compute: (fp) => {
       if (fp <= 0) return 'Enter a positive packing factor.'
-      // Typical air-water test: rhoG=1.2, rhoL=1000, muL=1 cP, g=9.81
+      // Typical air-water test: rhoG=1.2, rhoL=1000, muL=1 cP, g=9.80665
       const gFloodAirWater = sqrt((v.yFlood * 1.2 * (1000 - 1.2) * 9.80665) / (fp * 1.0 ** 0.2))
-      return `At Fp = ${fmt(fp)} m⁻¹ (air–water at 20 °C, ρG=1.2, ρL=1000, μL=1 cP): G′flood ≈ ${fmt(gFloodAirWater)} kg/(m²·s) · u_G,flood ≈ ${fmt(gFloodAirWater / 1.2)} m/s`
+      // Kister & Gill (1991) / Strigle (1994): ΔP_flood [in H2O/ft] = 0.12 * (Fp [ft^-1])^0.7
+      const dpFloodInFt = 0.12 * (fp * 0.3048) ** 0.7
+      const dpFloodPaM = dpFloodInFt * 817.15
+      return `At Fp = ${fmt(fp)} m⁻¹ (air–water at 20 °C, ρG=1.2, ρL=1000, μL=1 cP): G′flood = ${fmt(gFloodAirWater)} kg/(m²·s) · u_G,flood = ${fmt(gFloodAirWater / 1.2)} m/s · Kister–Gill ΔP_flood ≈ ${fmt(dpFloodPaM)} Pa/m (${fmt(dpFloodInFt)} in H₂O/ft)`
     },
   })
 
@@ -1292,22 +1615,22 @@
     ['khCl2', 'Chlorine (Cl₂)', 'kₕ,₄', 'mol/(kg·bar)'],
   ])
   const polarHenry = [
-    [59, 4100],   // NH3 (Sander 2023)
-    [1.2, 2900],  // SO2
-    [20000, 9000], // HCl (physical effective constant before dissociation, Sander)
-    [0.092, 2100], // Cl2
+    [59, 4200],   // NH3 (Sander 2023 v5.0.0: 0.59 mol/(m³·Pa))
+    [1.3, 2900],  // SO2 (Sander 2023 v5.0.0: 1.3e-2 mol/(m³·Pa))
+    [1500, 9000], // HCl physical molecular Hcp (Sander 2023: 15 mol/(m³·Pa); effective H* = Hcp·Ka ≈ 2.0e7 mol²/(m⁶·Pa²))
+    [0.095, 2100], // Cl2 (Sander 2023 v5.0.0: 9.5e-4 mol/(m³·Pa))
   ]
   model(
     'henryPolar',
     3,
     'Polar & Reactive Gas Solubility',
-    'Henry solubility constants in water for NH₃, SO₂, HCl and Cl₂.',
+    'Physical Henry solubility constants in water for NH₃, SO₂, HCl and Cl₂ (Sander 2023).',
     { T: span(0, 60, 60) },
     [25],
     'khNH3 khSO2 khHCl khCl2',
     (t) => polarHenry.map(([k0, dHR]) => k0 * exp(dHR * (1 / (t + 273.15) - 1 / 298.15))),
     'sander henry',
-    'Physical (intrinsic) Henry solubility in mol/(kg·bar) at infinite dilution. Note: NH₃, SO₂, HCl and Cl₂ undergo aqueous dissociation/hydrolysis, increasing apparent total solubility.',
+    'Physical (un-dissociated molecular) Henry solubility Hcp in mol/(kg·bar) (= 100 × mol/(m³·Pa)) from Sander (2023, ACP 23, 10901). For HCl, the effective dissociated product is H* = Hcp·Ka ≈ 2.0×10⁷ mol²/(m⁶·Pa²) at 298.15 K. Aqueous dissociation/hydrolysis increases apparent total solubility.',
     { compare: true },
   )
 
@@ -1685,8 +2008,8 @@
     'Ethanol / Water (1 atm · ChemSep NRTL basis)': { mA12: 1.5947, mA21: 0.9716, vlA12: 1.5947, vlA21: 0.9716, wL12: 0.247, wL21: 0.8036, vleId: 'ethanolVLE' },
     'Methanol / Water (1 atm · ChemSep NRTL basis)': { mA12: 0.794, mA21: 0.5473, vlA12: 0.794, vlA21: 0.5473, wL12: 0.4515, wL21: 1.0013, vleId: 'methanolVLE' },
     'Acetone / Water (1 atm · ChemSep NRTL basis)': { mA12: 2.3766, mA21: 1.8877, vlA12: 2.3766, vlA21: 1.8877, wL12: 0.1789, wL21: 0.3442, vleId: 'acetoneVLE' },
-    'Acetone / Chloroform (56–65 °C)': { mA12: -0.78, mA21: -0.58, vlA12: -0.78, vlA21: -0.58, wL12: 1.52, wL21: 1.38 },
-    'Benzene / Ethanol (68–80 °C)': { mA12: 1.96, mA21: 1.48, vlA12: 2.02, vlA21: 1.54, wL12: 0.28, wL21: 0.14 },
+    'Acetone / Chloroform (1 atm · 56–65 °C)': { mA12: -0.7984, mA21: -0.5762, vlA12: -0.7984, vlA21: -0.5762, wL12: 0.9758, wL21: 1.8229 },
+    'Benzene / Ethanol (1 atm · 68–80 °C)': { mA12: 1.96, mA21: 1.48, vlA12: 1.96, vlA21: 1.48, wL12: 0.2347, wL21: 0.4893 },
   }
   fields([
     ['g1Marg', 'Margules γ₁', 'γ₁,M'],
@@ -1769,10 +2092,33 @@
     ['solNa2CO3', 'Sodium carbonate (Na₂CO₃)', 'S₇', 'g/100g'],
     ['solSucrose', 'Sucrose (C₁₂H₂₂O₁₁)', 'S₈', 'g/100g'],
   ])
-  registerGrid('acetoneChloroformVLE', 5, 'Acetone–Chloroform VLE', 'Maximum-boiling negative azeotrope at 101.325 kPa (Margules + Antoine).', [35], 'prSrk', 'Acetone (1) – Chloroform (2) exhibits negative deviation from Raoult’s law with an azeotrope near 34 mol% acetone and 64.5 °C.')
+  model(
+    'acetoneChloroformVLE',
+    5,
+    'Acetone–Chloroform VLE',
+    'Maximum-boiling negative azeotrope at 101.325 kPa (Margules + Antoine).',
+    { xi: span(0, 100, 100) },
+    [35],
+    'T yi g1 g2',
+    (xi) => {
+      const A12 = -0.7984,
+        A21 = -0.5762
+      const margGamma = (x1) => {
+        const x2 = 1 - x1
+        return [
+          exp(x2 * x2 * (A12 + 2 * (A21 - A12) * x1)),
+          exp(x1 * x1 * (A21 + 2 * (A12 - A21) * x2)),
+        ]
+      }
+      const r = solveBubbleVLE('Acetone', 'Chloroform', margGamma, xi, 101.325, 50, 72)
+      return [r.T, r.yi, r.g1, r.g2]
+    },
+    'prSrk',
+    'Acetone (1) – Chloroform (2) exhibits negative deviation from Raoult’s law with an atmospheric azeotrope at 34.5 mol% acetone and 64.43 °C (Poling/NIST Antoine + matched 3-suffix Margules).',
+  )
   registerGrid('lleEther', 5, 'LLE · Water–Acetic Acid–Ether', 'Ternary tie-line compositions at 20 °C (isopropyl ether solvent).', [13], 'felderB', 'Compositions in weight percent. Distribution coefficient KD = yA / xA.')
   registerGrid('lleMibk', 5, 'LLE · Water–Acetone–MIBK', 'Ternary tie-line compositions at 25 °C (MIBK solvent).', [10], 'felderB', 'Compositions in weight percent. Distribution coefficient KD = yA / xA.')
-  registerGrid('ponchon', 5, 'Ponchon–Savarit (EtOH–H₂O)', 'Enthalpy–concentration (H–x–y) at 1 atm on a mass-percent basis.', [30], 'distill', 'Reference liquids at 0 °C (h = 0). Uses NRTL equilibrium converted to mass basis with heat of mixing.', { compare: false })
+  registerGrid('ponchon', 5, 'Ponchon–Savarit (EtOH–H₂O)', 'Enthalpy–concentration (H–x–y) at 1 atm on a mass-percent basis.', [30], 'distill', 'Reference pure liquids at 0 °C (h = 0). Uses CoolProp steam hf/hg, Poling ideal-gas vapor Cp, DIPPR/Perry’s Table 2-153 liquid ethanol Cp(T), NIST ΔHvap(78.35 °C) = 38.56 kJ/mol, and ChemSep NRTL equilibrium converted to mass basis (ideal mixing enthalpy near boiling, where real H^E is small < ±10 kJ/kg).', { compare: false })
   registerGrid('solubility', 5, 'Aqueous Salt Solubility', 'Anhydrous salt solubility per 100 g water from 0 to 100 °C.', [25], 'felderB', 'Note Na₂SO₄ hydrate transition peak near 32.4 °C. Expressed as g anhydrous solute per 100 g H₂O.', { compare: true })
 
   // =========================================================================
@@ -2147,6 +2493,13 @@
     'order3',
   ]
 
-  root.v3 = { defs, labels, refs, hideTables, logAxes }
+  root.v3 = {
+    defs,
+    labels,
+    refs,
+    hideTables,
+    logAxes,
+    if97: { if97Psat, if97Tsat, if97Region1, if97Region2, if97Region3, if97Sat, if97SinglePhase, if97Viscosity },
+  }
   root.v3Supplements = supplements
 })(globalThis)

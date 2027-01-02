@@ -75,11 +75,21 @@ test('virial equation gives no Z or φ where the fluid is too dense for it', () 
 test('heat transfer: condensation, boiling, viewExtra, shapeExtra, naturalHoriz, hilpert, metals', () => {
   const cond = lookup('condensation', { reFilm: 200, nTubes: 4 }).values
   approx(cond.tubeRatio, 4 ** -0.25, 1e-9)
+  const condSup = globalThis.v3Supplements.condensation(null, { reFilm: 5000, nTubes: 1 }, (x) => x.toFixed(4))
+  assert.ok(condSup.compute(5.0) !== condSup.compute(2.0), 'turbulent condensation must depend on Prl')
   const boil = lookup('boiling', { dTe: 10, P: 101.325 }).values
   assert.ok(boil.qCHF > 1.0 && boil.qCHF < 1.35 && boil.qNuc > 50)
+  // Official IAPWS-2008 viscosity verification table (R12-08, μ2 = 1)
+  approx(globalThis.v3.if97.if97Viscosity(298.15, 998) * 1e6, 889.73510015, 1e-5)
+  approx(globalThis.v3.if97.if97Viscosity(873.15, 600) * 1e6, 77.43019523, 1e-5)
   approx(lookup('shapeExtra', { Xg: 2 }).values.diskSemiS, 2, 1e-9)
-  assert.ok(lookup('viewExtra', { Xg: 2, Yg: 2 }).values.sphereDiskF > 0.2)
-  assert.ok(lookup('naturalHoriz', { Ra: 1e6, Pr: 0.71 }).values.horizUp > 10)
+  // Incropera 7th/8th ed. horizDown = 0.52 Ra^0.2 for 1e4 <= Ra <= 1e9
+  const nh = lookup('naturalHoriz', { Ra: 1e6, Pr: 0.71 }).values
+  assert.ok(nh.horizUp > 10)
+  approx(nh.horizDown, 0.52 * (1e6) ** 0.2, 1e-9)
+  assert.equal(lookup('naturalHoriz', { Ra: 1e10, Pr: 0.71 }).values.horizDown, null)
+  const nhSup = globalThis.v3Supplements.naturalHoriz(null, { Ra: 1e6, Pr: 0.71 }, (x) => x.toFixed(4))
+  assert.ok(nhSup.compute(1.5).includes('Berkovsky–Polevikov') && nhSup.compute(25).includes('MacGregor–Emery'))
   const hil = lookup('hilpert', { Re: 10000, Pr: 0.71 }).values
   approx(hil.hilpertC, 0.193, 1e-9)
   approx(hil.hilpertM, 0.618, 1e-9)
@@ -99,8 +109,13 @@ test('fluid mechanics: dragShapes, flowMeters, settling, npsh, minor, extended u
   const dLow = lookup('dragShapes', { Re: 1000 }).values
   const dCrisis = lookup('dragShapes', { Re: 5e5 }).values
   assert.ok(dLow.cdSphere > 0.42 && dLow.cdSphere < 0.52 && dCrisis.cdSphere < 0.25)
-  assert.ok(lookup('flowMeters', { Re: 2e5, boreRatio: 0.5 }).values.cdVenturi > 0.99)
-  assert.equal(lookup('dragShapes', { Re: 0.5 }).values.cdCyl, null)
+  // Sucker & Brauer (1975) cylinder drag: valid for Re <= 2e5, null above onset of drag crisis
+  assert.ok(lookup('dragShapes', { Re: 0.5 }).values.cdCyl > 10)
+  assert.equal(dCrisis.cdCyl, null)
+  // ISO 5167-4 Classical Venturi: valid only for 2e5 <= Re <= 1e6 and 0.4 <= beta <= 0.75
+  assert.ok(lookup('flowMeters', { Re: 2e5, boreRatio: 0.5 }).values.cdVenturi === 0.995)
+  assert.equal(lookup('flowMeters', { Re: 1e5, boreRatio: 0.5 }).values.cdVenturi, null)
+  assert.equal(lookup('flowMeters', { Re: 5e5, boreRatio: 0.3 }).values.cdVenturi, null)
   for (const Re of [1.5, 133]) {
     const below = lookup('dragShapes', { Re: Re * 0.999 }).values.cdDisk
     const above = lookup('dragShapes', { Re: Re * 1.001 }).values.cdDisk
@@ -109,6 +124,10 @@ test('fluid mechanics: dragShapes, flowMeters, settling, npsh, minor, extended u
   const set = lookup('settling', { archimedes: 1e4 }).values
   assert.ok(set.reTermSph > 100 && set.reTermSph < 250)
   assert.ok(lookup('npsh', { T: 100 }).values.hv0 > 10)
+  // NPSH exact IF97 water & Rackett organic densities at 20 C
+  const npshSup = globalThis.v3Supplements.npsh(lookup('npsh', { T: 20 }).values, { T: 20 }, (x) => x.toFixed(2))
+  assert.ok(npshSup.compute(101.325, '0').includes('998.21 kg/m³'))
+  assert.ok(npshSup.compute(101.325, '3').includes('875.44 kg/m³'))
   assert.ok(globalThis.grids.minor.rows.length >= 22)
   approx(convert(1, 'ft', 'm'), 0.3048, 1e-9)
   approx(convert(10, 'cP', 'Pa·s'), 0.01, 1e-9)
@@ -129,10 +148,19 @@ test('mass transfer & balances: gpdc, gasPairD, wettedWall, henryPolar, packing,
   const g1 = lookup('gpdc', { flv: 0.1 }).values
   const g2 = lookup('gpdc', { flv: 1.0 }).values
   assert.ok(g1.yFlood > 0.08 && g1.yFlood < 0.18 && g2.yFlood > 0.018 && g2.yFlood < 0.04)
+  approx(g1.y80 / g1.yFlood, 0.64, 1e-12)
+  approx(g1.y70 / g1.yFlood, 0.49, 1e-12)
+  approx(g1.y60 / g1.yFlood, 0.36, 1e-12)
+  const gpdcSup = globalThis.v3Supplements.gpdc(g1, { flv: 0.1 }, (x) => x.toFixed(2)).compute(170)
+  assert.ok(gpdcSup.includes('Kister–Gill ΔP_flood'), gpdcSup)
   const gp = lookup('gasPairD', { kelvin: 298.15, atmP: 1 }).values
   assert.ok(gp.dCE > 1e-5 && gp.dCE < 2.2e-5 && gp.dFuller > 1e-5 && gp.dFuller < 2.2e-5)
   assert.ok(lookup('wettedWall', { Re: 10000, Sc: 0.6 }).values.Sh > 30)
-  assert.ok(lookup('henryPolar', { T: 25 }).values.khNH3 > 50)
+  const hp = lookup('henryPolar', { T: 25 }).values
+  approx(hp.khNH3, 59, 1e-9)
+  approx(hp.khSO2, 1.3, 1e-9)
+  approx(hp.khHCl, 1500, 1e-9)
+  approx(hp.khCl2, 0.095, 1e-9)
   assert.ok(globalThis.grids.packing.rows.length >= 22)
   approx(lookup('dryingAir', { T: 90, R: 10 }).values.pSat, 70.18, 0.2)
   approx(lookup('heatSolution', { rSol: 10 }).values.h2so4, -67.03, 0.05)
@@ -253,12 +281,25 @@ test('Phase 1 (v3.3.1): Fair (Lygeros & Magoulas), Eckert GPDC (Kessler & Wankat
   approx(lookup('activityModels', { xi: 100 }).values.g2Marg, lookup('ethanolVLE', { xi: 100 }).values.g2, 1e-3)
   approx(lookup('activityModels', { xi: 100 }).values.g2VL, lookup('ethanolVLE', { xi: 100 }).values.g2, 1e-3)
   approx(lookup('activityModels', { xi: 100 }).values.g2Wil, lookup('ethanolVLE', { xi: 100 }).values.g2, 1e-2)
-  // Negative-deviation Acetone/Chloroform must compute genuine Van Laar (distinct from Margules)
-  const acOut = globalThis.v3Supplements.activityModels(null, { xi: 25 }, (x) => x.toFixed(4)).compute(null, 'Acetone / Chloroform (56–65 °C)')
+  // Negative-deviation Acetone/Chloroform must compute genuine Van Laar (distinct from Margules) & match VLE
+  const acOut = globalThis.v3Supplements.activityModels(null, { xi: 25 }, (x) => x.toFixed(4)).compute(null, 'Acetone / Chloroform (1 atm · 56–65 °C)')
   const mMatch = acOut.match(/Margules: γ₁ = ([\d.]+), γ₂ = ([\d.]+)/)
   const vMatch = acOut.match(/Van Laar: γ₁ = ([\d.]+), γ₂ = ([\d.]+)/)
   assert.ok(mMatch && vMatch, acOut)
   assert.notEqual(mMatch[1], vMatch[1], `Van Laar fell back to Margules: ${acOut}`)
+  // Infinite-dilution consistency between activityModels and acetoneChloroformVLE
+  const ac0 = lookup('acetoneChloroformVLE', { xi: 0 }).values.g1
+  const ac100 = lookup('acetoneChloroformVLE', { xi: 100 }).values.g2
+  const acSup0 = globalThis.v3Supplements.activityModels(null, { xi: 0 }, (x) => x.toFixed(4)).compute(null, 'Acetone / Chloroform (1 atm · 56–65 °C)')
+  const acSup100 = globalThis.v3Supplements.activityModels(null, { xi: 100 }, (x) => x.toFixed(4)).compute(null, 'Acetone / Chloroform (1 atm · 56–65 °C)')
+  assert.ok(acSup0.includes(ac0.toFixed(4)) && acSup100.includes(ac100.toFixed(4)), `${acSup0} | ${acSup100}`)
+  // Ponchon endpoints match CoolProp steam & NIST/DIPPR ethanol
+  const p0 = lookup('ponchon', { xWt: 0 }).values
+  const p100 = lookup('ponchon', { xWt: 100 }).values
+  approx(p0.hLiq, 419.06, 0.2)
+  approx(p0.hVap, 2675.53, 0.5)
+  approx(p100.hLiq, 202.84, 0.5)
+  approx(p100.hVap, 1039.75, 1.0)
 
   // 4. Rohsenow Csf (Incropera Table 10.1 / Çengel Table 10-3)
   const rohVal = (name) => {
@@ -272,4 +313,35 @@ test('Phase 1 (v3.3.1): Fair (Lygeros & Magoulas), Eckert GPDC (Kessler & Wankat
   assert.equal(rohVal('Water · brass'), 0.006)
   const boilOpts = globalThis.v3Supplements.boiling(null, { dTe: 10, P: 101.325 }, String).selects[0].options
   assert.ok(boilOpts.some(([v]) => v === '0.008'), 'boiling supplement missing 0.008 option')
+})
+
+test('Phase 2A (v3.4.0): PCHIP 1D & Tensor-PCHIP 2D monotone cubic interpolation', () => {
+  const { pchip1D, lookupPchip } = require('../js/engine')
+  // Exact linear polynomial & knot recovery
+  const xs = [0, 1, 3, 6, 10]
+  const ys = xs.map((x) => 2.5 * x - 1.2)
+  approx(pchip1D(xs, ys, 2.0), 2.5 * 2.0 - 1.2, 1e-12)
+  approx(pchip1D(xs, ys, 3.0), 2.5 * 3.0 - 1.2, 1e-12)
+  // Monotonicity / zero overshoot on steep jump (solubility KNO3)
+  for (let T = 10; T <= 90; T += 2.5) {
+    const a = lookupPchip('solubility', { T }).values.solKNO3
+    const b = lookupPchip('solubility', { T: T + 1 }).values.solKNO3
+    assert.ok(b >= a - 1e-12, `overshoot/non-monotone at T=${T}: ${a} -> ${b}`)
+  }
+  // Curved grid accuracy: compare PCHIP vs linear on ideal Gas Pr / thermalOil / weiszHicks
+  const toRes = lookupPchip('thermalOil', { T: 122.5 })
+  assert.equal(toRes.method, 'Monotone cubic (PCHIP)')
+  assert.ok(toRes.linearValues && Number.isFinite(toRes.values.Pr))
+  const whRes = lookupPchip('weiszHicks', { thiele: 1.07, betaPellet: 0.137 })
+  assert.equal(whRes.method, 'Bicubic (Tensor-PCHIP)')
+  assert.ok(whRes.linearValues && Number.isFinite(whRes.values.eta20))
+  // Verify exact knots match linear identically
+  const knot = lookupPchip('metalsCp', { kelvin: 300 })
+  assert.equal(knot.method, 'Exact match')
+  approx(knot.values.cpCu, lookup('metalsCp', { kelvin: 300 }).values.cpCu, 1e-12)
+  // Ideal gas Pr/vr consistency preserved under PCHIP
+  const ig = lookupPchip('ideal7', { T: 1237.5 }).values
+  const expPr = Math.exp(ig.sig / 8.31446261815324)
+  approx(ig.prig, expPr, 1e-9)
+  approx(ig.vrig, (1237.5 + 273.15) / 298.15 / expPr, 1e-9)
 })

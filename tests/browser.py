@@ -31,10 +31,14 @@ with sync_playwright() as pw:
         assert page.inner_text('h1')=='Heat Transfer' and not page.locator('#submit').is_visible()
         page.locator('#subjectTools [data-id=ntu]').click()
         assert page.inner_text('h1')=='Heat Exchanger Effectiveness' and page.locator('#submit').is_visible()
+        page.evaluate("selectTable('water')")
+        page.locator('#value0').fill('25.5')
+        page.locator('#submit').click()
+        assert 'Linear interpolation' in page.inner_text('body')
         page.evaluate("selectTable('steam')")
         page.locator('#value0').fill('100.5')
         page.locator('#submit').click()
-        assert 'Linear interpolation' in page.inner_text('body')
+        assert 'Direct equation' in page.inner_text('body')
         page.get_by_role('button',name='Chart',exact=True).click()
         assert page.locator('#plot').is_visible()
         page.get_by_role('button',name='Search tables').click()
@@ -78,15 +82,23 @@ with sync_playwright() as pw:
         page.locator('#value0').fill('۳۱۲٫۵')
         page.locator('#value1').fill('502.5')
         page.locator('#submit').click()
-        assert 'Bilinear interpolation' in page.inner_text('#output')
-        page.locator('summary').click()
-        assert page.locator('tr.used').count()==4
+        assert 'Direct equation' in page.inner_text('#output')
         page.locator('#inverse').click()
         page.locator('#known').select_option('h')
-        page.locator('#target').fill('3090.33773342')
+        page.locator('#target').fill('3090.363488')
         page.locator('#solve button').click()
         assert '312.5' in page.inner_text('#solutions')
         page.locator('#solutions button').first.click()
+        page.locator('#search').click()
+        page.locator('#query').fill('methane compressibility')
+        page.locator('#options button').first.click()
+        page.wait_for_function("() => current && current.id === 'methaneZ'")
+        page.locator('#value0').fill('102.5')
+        page.locator('#value1').fill('5250')
+        page.locator('#submit').click()
+        assert 'Bilinear interpolation' in page.inner_text('#output')
+        page.locator('summary').click()
+        assert page.locator('tr.used').count()==4
         page.locator('#search').click()
         page.locator('#query').fill('critical properties')
         page.locator('#options button').first.click()
@@ -98,11 +110,11 @@ with sync_playwright() as pw:
         page.locator('#auxValue').fill('0')
         assert '0.910342' in page.inner_text('#auxOutput')
         assert page.locator('#inverse').bounding_box()['x']+page.locator('#inverse').bounding_box()['width']<=page.locator('#reset').bounding_box()['x']
-        # Exercise every built-in grid through its data, chart and results views.
-        page.evaluate("""() => {
+        # Exercise every built-in grid through its data, chart and results views (including lazy chunks).
+        page.evaluate("""async () => {
           for(const t of Object.values(tables)) {
             for(const pressure of isSat(t.id)?[false,true]:[false]){
-              selectTable(t.id,null,pressure)
+              await selectTable(t.id,null,pressure)
               if(!document.querySelector('.badge')) throw Error(t.id+' results')
               if(document.body.scrollWidth>innerWidth) throw Error(t.id+' overflow')
               if(grid.categories){

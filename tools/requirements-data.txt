@@ -1,0 +1,8 @@
+# Pinned data-generation dependencies for full reproducible rebuilds (`tools/build_grids.py --full`)
+CoolProp==8.1.0
+chemicals==1.5.2
+thermo==0.4.2
+fluids==1.1.0
+ht==1.0.7
+scipy==1.18.0
+numpy==2.3.2

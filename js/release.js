@@ -158,7 +158,8 @@ for (const [id, title, code, t] of [
   )
 function generated(id, group, title, desc, defaults, ref = 'cp', note = '', compare = false) {
   const g = grids[id]
-  table(id, group, title, desc, defaults, g.cols[0], ref, note)
+  const plot = g ? g.cols[0] : globalThis.gridManifest?.[id]?.plot
+  table(id, group, title, desc, defaults, plot, ref, note)
   tables[id].compare = compare
 }
 for (const [id, title, t, p] of [
@@ -434,4 +435,10 @@ if (globalThis.v3) {
   Object.assign(fields, v3.labels)
   Object.assign(tables, v3.defs)
   for (const id of v3.hideTables || []) if (tables[id]) tables[id].hidden = true
+  for (const id of ['steam', 'super', 'compressed', 'wet']) {
+    if (tables[id]) {
+      tables[id].refs = ['if97']
+      tables[id].note = 'Direct IAPWS-IF97 evaluation (zero grid interpolation error).'
+    }
+  }
 }

@@ -311,58 +311,75 @@ add_grid(
     },
 )
 
-# 7. Acetone (1) - Chloroform (2) Negative-Azeotrope VLE at 101.325 kPa (Antoine + Margules)
-# Antoine log10(P_mmHg) = A - B/(T_C + C) from NIST / Poling
-def psat_ac_kpa(t_c):
-    # Acetone: A=7.02447, B=1161.0, C=224.0 (valid 0-80 C; normal Tb=56.08 C)
-    return 10.0 ** (7.11714 - 1210.595 / (t_c + 229.664)) * (101.325 / 760.0)
-
-
-def psat_ch_kpa(t_c):
-    # Chloroform: A=6.95465, B=1170.966, C=226.232 (normal Tb=61.18 C)
-    return 10.0 ** (6.95465 - 1170.966 / (t_c + 226.232)) * (101.325 / 760.0)
-
-
-def ac_ch_vle(xi_pct):
-    x1 = xi_pct / 100.0
-    x2 = 1.0 - x1
-    # 3-suffix Margules for Acetone(1)-Chloroform(2) at ~60 C (Smith-Van Ness): A12=-0.72, A21=-0.62
-    # Wait: check azeotrope! With A12=-0.76, A21=-0.60, at x1=0.34, let's solve bubble P=101.325 kPa
-    A12, A21 = -0.78, -0.58
-
-    def bubble_err(t_c):
-        g1 = math.exp(x2 * x2 * (A12 + 2 * (A21 - A12) * x1))
-        g2 = math.exp(x1 * x1 * (A21 + 2 * (A12 - A21) * x2))
-        p1 = x1 * g1 * psat_ac_kpa(t_c)
-        p2 = x2 * g2 * psat_ch_kpa(t_c)
-        return (p1 + p2) - 101.325
-
-    t_b = brentq(bubble_err, 50.0, 72.0)
-    g1 = math.exp(x2 * x2 * (A12 + 2 * (A21 - A12) * x1))
-    g2 = math.exp(x1 * x1 * (A21 + 2 * (A12 - A21) * x2))
-    p1 = x1 * g1 * psat_ac_kpa(t_b)
-    p2 = x2 * g2 * psat_ch_kpa(t_b)
-    y1 = 100.0 * p1 / (p1 + p2)
-    return dict(T=t_b, yi=y1, g1=g1, g2=g2)
-
-
-add_grid("acetoneChloroformVLE", {"xi": list(range(0, 101, 1))}, ac_ch_vle)
-
-# Verify negative azeotrope peak (> 64 C near x1 ~ 35%)
-az_rows = [(i, r[0], r[1]) for i, r in enumerate(grids_v3["acetoneChloroformVLE"]["rows"])]
-max_t = max(az_rows, key=lambda t: t[1])
-assert 63.5 < max_t[1] < 66.0 and 28 <= max_t[0] <= 42, max_t
+# 7. Acetone-Chloroform VLE is now evaluated directly in js/v3.js (zero static JSON).
 
 # 8. Ponchon-Savarit Ethanol (1) - Water (2) Enthalpy-Concentration (H-x-y) at 101.325 kPa
-# Extract exact ethanolVLE from existing grids.js so T_bub and y_1 match v2 identically!
-existing_grids = json.loads((ROOT / "data/grids.js").read_text(encoding="utf8").split("=", 1)[1].rstrip(";\n "))
-evle = existing_grids["ethanolVLE"]
-e_x_mol = np.array(evle["axes"]["xi"]) / 100.0
-e_t_c = np.array([r[0] for r in evle["rows"]])
-e_y_mol = np.array([r[1] for r in evle["rows"]]) / 100.0
+# Pull ethanolVLE and steam saturation hf/hg directly from the live JS engine (IF97 + ChemSep NRTL + Poling Antoine)
+import subprocess
+
+_ponchon_src = json.loads(
+    subprocess.check_output(
+        [
+            "node",
+            "-e",
+            "const c=require('./js/engine.js');"
+            "const ev=globalThis.grids.ethanolVLE; const st=globalThis.grids.steam;"
+            "console.log(JSON.stringify({"
+            "ev:{xi:ev.axes.xi, rows:ev.rows},"
+            "st:{T:st.axes.T, hf:st.rows.map(r=>r[3]), hg:st.rows.map(r=>r[8])},"
+            "pol:globalThis.grids.poling"
+            "}));",
+        ],
+        cwd=ROOT,
+        text=True,
+        encoding="utf-8",
+    )
+)
+e_x_mol = np.array(_ponchon_src["ev"]["xi"]) / 100.0
+e_t_c = np.array([r[0] for r in _ponchon_src["ev"]["rows"]])
+e_y_mol = np.array([r[1] for r in _ponchon_src["ev"]["rows"]]) / 100.0
 M1, M2 = 46.06844, 18.01528
 e_x_wt = (e_x_mol * M1) / (e_x_mol * M1 + (1.0 - e_x_mol) * M2)
 e_y_wt = (e_y_mol * M1) / (e_y_mol * M1 + (1.0 - e_y_mol) * M2)
+
+steam_t = np.array(_ponchon_src["st"]["T"])
+steam_hf = np.array(_ponchon_src["st"]["hf"])
+steam_hg = np.array(_ponchon_src["st"]["hg"])
+poling_g = _ponchon_src["pol"]
+pol_w = poling_g["rows"][poling_g["categories"].index("Water")][:5]
+pol_e = poling_g["rows"][poling_g["categories"].index("Ethanol")][:5]
+R_GAS = 8.31446261815324
+
+
+def ig_dh_kj_kg(coeffs, mw, t_ref_c, t_c):
+    t0, t1 = t_ref_c + 273.15, t_c + 273.15
+    a0, a1, a2, a3, a4 = coeffs
+    integ = (
+        a0 * (t1 - t0)
+        + a1 * (t1 ** 2 - t0 ** 2) / 2.0
+        + a2 * (t1 ** 3 - t0 ** 3) / 3.0
+        + a3 * (t1 ** 4 - t0 ** 4) / 4.0
+        + a4 * (t1 ** 5 - t0 ** 5) / 5.0
+    )
+    return (R_GAS * integ) / mw  # kJ/kg
+
+
+def h_etoh_liq_kj_kg(t_c):
+    # DIPPR / Perry's 8th Ed. Table 2-153 liquid ethanol Cp [J/(kmol*K)] = 102640 - 139.63*T - 0.030341*T^2 + 0.0020386*T^3
+    t0, t1 = 273.15, t_c + 273.15
+    integ = (
+        102640.0 * (t1 - t0)
+        - 139.63 * (t1 ** 2 - t0 ** 2) / 2.0
+        - 0.030341 * (t1 ** 3 - t0 ** 3) / 3.0
+        + 0.0020386 * (t1 ** 4 - t0 ** 4) / 4.0
+    )
+    return integ / (M1 * 1000.0)  # kJ/kg relative to 0 C liquid
+
+
+# Pure ethanol normal boiling point enthalpy anchor (NIST WebBook: dHvap = 38.56 kJ/mol at 78.35 C)
+T_ETOH_NBP = 78.35
+H_ETOH_V_NBP = h_etoh_liq_kj_kg(T_ETOH_NBP) + 38560.0 / M1
+H_WATER_V_NBP = float(np.interp(99.9743, steam_t, steam_hg))
 
 
 def ponchon_state(wt_pct):
@@ -370,23 +387,34 @@ def ponchon_state(wt_pct):
     t_b = float(np.interp(w, e_x_wt, e_t_c))
     yw_pct = 100.0 * float(np.interp(w, e_x_wt, e_y_wt))
     y = yw_pct / 100.0
-    # Reference state: pure liquids at 0 C (h=0)
-    cp_w_l, cp_e_l = 4.184, 2.44  # kJ/(kg*K)
-    # Excess enthalpy of mixing at 25 C approximated by Redlich-Kister fit (max ~ -34 kJ/kg near w=0.35)
-    h_mix = -140.0 * w * (1.0 - w) * (1.0 - 0.35 * (w - 0.5))
-    hL = (w * cp_e_l + (1.0 - w) * cp_w_l) * t_b + h_mix
-    # Vapor enthalpy at dew/equilibrium vapor composition y:
-    # Pure water vapor at 100 C = 2675.6 kJ/kg (cp_v ~ 1.98), Pure ethanol vapor at 78.37 C = 2.44*78.37 + 841 = 1032.2 (cp_v ~ 1.62)
-    h_v_w = 2675.6 + 1.98 * (t_b - 99.97)
-    h_v_e = 1032.2 + 1.62 * (t_b - 78.37)
+    # Reference state: pure liquids at 0 C (h = 0 kJ/kg); ideal mixing enthalpy near boiling (real H^E < ±10 kJ/kg at 78-100 C)
+    h_l_w = float(np.interp(t_b, steam_t, steam_hf))
+    h_l_e = h_etoh_liq_kj_kg(t_b)
+    hL = w * h_l_e + (1.0 - w) * h_l_w
+    # Saturated vapor enthalpy at equilibrium temperature using Poling ideal-gas Cp sensible shift from NBP
+    h_v_w = H_WATER_V_NBP + ig_dh_kj_kg(pol_w, M2, 99.9743, t_b)
+    h_v_e = H_ETOH_V_NBP + ig_dh_kj_kg(pol_e, M1, T_ETOH_NBP, t_b)
     HV = y * h_v_e + (1.0 - y) * h_v_w
     return dict(T=t_b, yWt=yw_pct, hLiq=hL, hVap=HV)
 
 
-add_grid("ponchon", {"xWt": list(range(0, 101, 2))}, ponchon_state)
+add_grid("ponchon", {"xWt": list(range(0, 101, 1))}, ponchon_state)
 
-out_text = "Object.assign(globalThis.grids," + json.dumps(grids_v3, ensure_ascii=False, separators=(",", ":")) + ");\n"
-(ROOT / "data/grids_v3.js").write_text(out_text, encoding="utf8")
-print("Generated grids_v3.js:", len(grids_v3), "grids, size =", round(len(out_text) / 1024, 1), "KB")
-print("Acetone-Chloroform azeotrope:", max_t)
+# Merge regenerated grids directly into the subject chunks (data/chunks/g*.js)
+CHUNK_MAP = {
+    "g1": ["heisler", "energy", "metalsK", "metalsCp"],
+    "g3": ["massCenter", "massEnergy"],
+    "g4": ["heatSolution"],
+    "g5": ["solubility", "lleEther", "lleMibk", "ponchon"],
+    "g6": ["weiszHicks"],
+}
+for cname, keys in CHUNK_MAP.items():
+    p = ROOT / "data" / "chunks" / f"{cname}.js"
+    txt = p.read_text(encoding="utf-8")
+    obj = json.loads(txt[txt.index("{"):txt.rindex("}") + 1])
+    for k in keys:
+        obj[k] = grids_v3[k]
+    out = "Object.assign(globalThis.grids," + json.dumps(obj, ensure_ascii=False, separators=(",", ":")) + ");\n"
+    p.write_text(out, encoding="utf-8")
+    print(f"Updated chunks/{cname}.js: {len(out.encode('utf-8')) / 1024:.1f} KB")
 print("Weisz-Hicks sample (phi=1, beta=0.25, gamma=20):", wh_table[(1.0, 0.25, 20.0)])

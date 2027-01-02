@@ -2,7 +2,8 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { readFileSync } = require('node:fs')
 const { join } = require('node:path')
-const { lookup } = require('../js/engine.js')
+const { lookup, loadAllChunks } = require('../js/engine.js')
+loadAllChunks()
 
 const catalog = new Function(
   'grids',
@@ -45,16 +46,16 @@ test('audit167 (1/6): all 167 visible tools evaluate cleanly at defaults with va
       }
     }
   }
-  assert.equal(directCount, 78)
+  assert.equal(directCount, 89)
 })
 
-test('audit167 (2/6): all 66 visible numeric grids satisfy strictly increasing axes & thermodynamic identities', () => {
+test('audit167 (2/6): all 55 visible numeric grids satisfy strictly increasing axes & thermodynamic identities', () => {
   const visible = Object.entries(catalog.tables).filter(([, t]) => !t.hidden)
   const numericGrids = visible.filter(([id]) => {
     const g = globalThis.grids[id]
     return !g.evaluate && !g.categories
   })
-  assert.equal(numericGrids.length, 66)
+  assert.equal(numericGrids.length, 55)
   for (const [id] of numericGrids) {
     const g = globalThis.grids[id]
     const axes = Object.keys(g.axes)

@@ -1,11 +1,18 @@
-const CACHE_NAME = 'chemtables-v3.6'
+const CACHE_NAME = 'chemtables-v3.7'
 const ASSETS = [
   './',
   './index.html',
   './css/styles.css',
   './manifest.webmanifest',
-  './data/grids.js',
-  './data/grids_v3.js',
+  './data/core.js',
+  './data/manifest.js',
+  './data/chunks/g0.js',
+  './data/chunks/g1.js',
+  './data/chunks/g2.js',
+  './data/chunks/g3.js',
+  './data/chunks/g4.js',
+  './data/chunks/g5.js',
+  './data/chunks/g6.js',
   './js/models.js',
   './js/v3.js',
   './js/engine.js',

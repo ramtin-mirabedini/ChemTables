@@ -1,6 +1,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { lookup, inverse } = require('../js/engine')
+const { lookup, inverse, loadAllChunks } = require('../js/engine')
+loadAllChunks()
 const { readFileSync } = require('node:fs')
 const { join } = require('node:path')
 const catalog = new Function(

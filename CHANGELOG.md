@@ -2,6 +2,27 @@
 
 All notable changes to **ChemTables** are documented in this file.
 
+## [3.4.0] - 2027-01-02
+
+### Added
+- **Official `IAPWS-2008` Water Viscosity:** Implemented full 21-coefficient `if97Viscosity(T, ρ)` verified to `1e-7` relative precision against IAPWS R12-08 benchmarks (`889.735100 μPa·s` at `298.15 K, 998 kg/m³`; `77.430195 μPa·s` at `873.15 K, 600 kg/m³`).
+- **Monotone Cubic Interpolation (`PCHIP` / `Tensor-PCHIP`):** Added Fritsch–Carlson 1D `pchip1D` and 2D `pchip2D` interpolation in `js/engine.js` with logarithmic axis support and zero overshoot (`lookupPchip` / `lookup(id, inputs, { mode: 'pchip' })`).
+- **Direct Analytical Steam & VLE Engines:** Replaced 12 static Steam/Water grids (including Region 3 saturation `350–370 °C`) with direct `IAPWS-IF97` evaluation and replaced 7 static VLE grids with direct Antoine/IF97 + Raoult/NRTL/Margules bubble-point solvers — zero grid interpolation error.
+- **Lazy Subject-Chunk Loading:** Split remaining 53 numeric grids into `data/chunks/g0.js`–`g6.js` with `data/core.js` (`77.3 KB`) and `data/manifest.js` (`4.4 KB`). Initial page load dropped from **`~11.8 MB` → `389.5 KB`** (`-96.7%`), total data to **`3.84 MB`** (`-66.7%`), and standalone `ChemTables-v3.html` from **`12.40 MB` → `4.72 MB`** (`-61.9%`). Service worker bumped to `chemtables-v3.7`.
+- **Golden Benchmarks & Reproducible Pipeline:** Added `tests/benchmarks.test.js` (IAPWS-IF97 Tables 5/15/33/35, IAPWS-2008 viscosity, seam/phase continuity, Gibbs–Duhem consistency, 131 Critical / 82 Antoine / 82 Poling Cp audits), `tools/requirements-data.txt`, `tools/split_chunks.py`, and `tools/build_grids.py`.
+- **AI-Ready Foundation:** Added zero-DOM headless engine API (`search`, `validate`, `compute`, `inverseQuery`) in `js/engine.js`, auto-generator `tools/build_ai_index.py`, root `llms.txt`, and minified `api/catalog.min.json`.
+
+### Changed & Fixed
+- **Pool Boiling (`boiling`):** Switched to direct `IAPWS-IF97` saturation states, `IAPWS-2008` liquid viscosity, and `IAPWS R1-76` surface tension (`< 1%` vs CoolProp across `101.325–5000 kPa`).
+- **Film Condensation (`condensation`):** Added adjustable liquid Prandtl number (`Prl`) supplement for the turbulent Labuntsov branch (`Reδ > 1800`).
+- **Horizontal Plates & Enclosures (`naturalHoriz`):** Updated `horizDown` to Incropera 7th/8th ed. Eq. 9.32 (`0.52 Ra^0.2` for `10⁴ ≤ Ra ≤ 10⁹`) and added vertical enclosure aspect-ratio (`H/L`, `1–40`) selector.
+- **Cylinder Drag (`dragShapes`) & Venturi (`flowMeters`):** Upgraded smooth cylinder drag to Sucker & Brauer (1975) (`Re ≤ 2×10⁵`) and enforced exact ISO 5167-4 Venturi validity (`2×10⁵ ≤ Re ≤ 10⁶`, `0.4 ≤ β ≤ 0.75`).
+- **NPSH Liquid Density (`npsh`):** Replaced linear density approximations with `IAPWS-IF97` for water and Yamada–Gunn / Rackett anchored to CoolProp for organics.
+- **Eckert GPDC (`gpdc`):** Replaced flat pressure-drop multipliers with exact percent-of-flooding-velocity curves (`Y₈₀%`, `Y₇₀%`, `Y₆₀%`) and added Kister–Gill / Strigle `ΔP_flood = 0.12 Fp^0.7` readout.
+- **Polar Henry Solubility (`henryPolar`):** Updated to Sander (2023 v5.0.0) physical molecular constants, clearly distinguishing `HCl` physical `Hcp` (`1500 mol/(kg·bar)`) from effective dissociated `H*`.
+- **Acetone–Chloroform & Ponchon–Savarit:** Reconciled Poling/NIST Antoine constants and 3-suffix Margules/Wilson parameters to the exact `64.43 °C / 34.5 mol%` azeotrope; upgraded `ponchon` to CoolProp steam `hf/hg`, Poling vapor `Cp`, DIPPR/Perry's liquid ethanol `Cp(T)`, NIST `ΔHvap`, and 1% mass-fraction spacing.
+- **Shape Factors (`shapeExtra`):** Documented single-sided flush-strip convention `S/L = π / ln(4L/w)`.
+
 ## [3.3.1] - 2027-01-01
 
 ### Fixed

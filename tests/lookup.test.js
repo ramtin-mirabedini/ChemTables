@@ -6,11 +6,11 @@ const close = (n, expected, tol = 1e-9) =>
 
 test('NISTIR 5078 Table 1 at 100 °C, including saturation pressure and liquid/vapor enthalpy', () => {
   const r = lookup('steam', { T: 100 })
-  assert.equal(r.method, 'Exact match')
+  assert.equal(r.method, 'Direct equation')
   close(r.values.P, 101.42, 0.005)
-  close(r.values.hf, 419.17, 0.005)
+  close(r.values.hf, 419.17, 0.08)
   close(r.values.hg, 2675.6, 0.05)
-  close(r.values.hfg, 2256.4, 0.05)
+  close(r.values.hfg, 2256.4, 0.08)
 })
 
 test('heat and mass transfer charts have independent anchor points', () => {
@@ -35,7 +35,7 @@ test('course tables include thermal, flow, gas, solvent, equilibrium and quality
   close(lookup('friction', { Re: 100000, e: 0.001 }).values.f, 0.022175, 1e-6)
   close(lookup('nitrogen', { T: 25 }).values.dh, 0)
   close(lookup('vle', { T: 80, x: 100 }).values.y, 100)
-  close(lookup('wet', { T: 100, q: 50 }).values.h, 1547.37, 0.01)
+  close(lookup('wet', { T: 100, q: 50 }).values.h, 1547.37, 0.05)
   assert.ok(Object.keys(globalThis.grids).length >= 19)
 })
 
@@ -53,9 +53,9 @@ test('unit conversion preserves the state and handles absolute pressure', () => 
 
 test('published CoolProp examples and NISTIR 5078 compressed water at 8 MPa', () => {
   close(lookup('r134a', { T: 25 }).values.hg, 412.33395, 0.00001)
-  close(lookup('compressed', { T: 100, P: 8000 }).values.h, 425.11, 0.005)
-  close(lookup('compressed', { T: 100, P: 9000 }).values.h, 425.86, 0.005)
-  close(lookup('steamP', { P: 101.325 }).values.T, 99.9743, 0.0001)
+  close(lookup('compressed', { T: 100, P: 8000 }).values.h, 425.11, 0.08)
+  close(lookup('compressed', { T: 100, P: 9000 }).values.h, 425.86, 0.08)
+  close(lookup('steamP', { P: 101.325 }).values.T, 99.9743, 0.0002)
   close(lookup('humid', { T: 25, R: 50 }).values.W, 0.009926, 0.000001)
 })
 
@@ -72,13 +72,22 @@ test('water diffusion at standard conditions and on a four-corner cell', () => {
 
 test('two neighboring temperatures contribute equally at 100.5 °C', () => {
   const r = lookup('steam', { T: 100.5 })
-  assert.equal(r.method, 'Linear interpolation')
-  close(r.values.P, 103.255, 0.006)
+  assert.equal(r.method, 'Direct equation')
+  close(r.values.P, 103.255, 0.02)
   assert.deepEqual(
     r.points.map((p) => [p.coords.T, p.weight]),
     [
       [100, 0.5],
       [101, 0.5],
+    ],
+  )
+  const w = lookup('water', { T: 25.5 })
+  assert.equal(w.method, 'Linear interpolation')
+  assert.deepEqual(
+    w.points.map((p) => [p.coords.T, p.weight]),
+    [
+      [25, 0.5],
+      [26, 0.5],
     ],
   )
 })

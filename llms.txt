@@ -1,0 +1,50 @@
+# ChemTables
+
+> Offline-first open-source chemical engineering reference PWA (`v3.4.0`) unifying 167 verified tables, equations of state, correlations, inverse lookups, batch Excel/CSV, and charts across 8 core subjects.
+
+- Live Web App: https://ramtin-mirabedini.github.io/ChemTables/
+- Repository: https://github.com/ramtin-mirabedini/ChemTables
+- License: MIT
+- Primary Standards: IAPWS-IF97 (Regions 1–4 + B23), IAPWS-2008 viscosity, IAPWS R1-76 surface tension, CoolProp 8.1.0, NIST Chemistry WebBook, ISO 5167-4, ChemSep NRTL, Sander (2023) Henry constants, Poling/DIPPR, Smith–Van Ness, Incropera & DeWitt, Perry's, Fogler, Seborg.
+
+## Machine-Readable Discovery (Ultra-Low Token)
+
+Instead of scraping HTML or loading large data chunks, inspect the compact index first:
+
+- [api/catalog.min.json](https://ramtin-mirabedini.github.io/ChemTables/api/catalog.min.json): Compact JSON schema for all 167 tools (IDs, inputs, SI units, valid bounds, outputs, source citations, chunk names, permalink templates).
+- [data/manifest.js](https://ramtin-mirabedini.github.io/ChemTables/data/manifest.js): Maps lazy-loaded numeric grid IDs to subject chunks (`g0`–`g6`).
+- [data/core.js](https://ramtin-mirabedini.github.io/ChemTables/data/core.js): Categorical reference catalogs (131 critical points, 82 Antoine/Poling Cp sets, ChemSep NRTL, pipe schedules, packings) plus small cross-referenced tables.
+- [docs/VALIDATION.md](https://ramtin-mirabedini.github.io/ChemTables/docs/VALIDATION.md): Verification benchmarks and off-grid interpolation checks.
+
+## Headless Node Engine (Zero DOM, Near-Zero Tokens)
+
+If running locally inside the repository, invoke `js/engine.js` directly instead of reading raw data files:
+
+```js
+const chem = require('./js/engine.js')
+
+// 1. Search tools across all 8 subjects
+chem.search('steam', { limit: 5 })
+
+// 2. Exact IAPWS-IF97 evaluation (supports unitMap & 'pchip' mode)
+chem.compute('waterSteam', { T: 250, P: 3000 })
+chem.compute('waterSteam', { T: 482, P: 30 }, { unitMap: { T: '°F', P: 'bar' } })
+
+// 3. Inverse lookup (e.g., T from h at P = 502.5 kPa)
+chem.inverseQuery('super', 'T', 'h', 3090.36, { P: 502.5 })
+```
+
+Note: `steam` and `r134a` also accept pressure-axis variants `steamP` and `r134aP` (`?t=steam&p=1`).
+
+## Subject Coverage
+
+| Subject | Tools | Key Tool IDs |
+| --- | ---: | --- |
+| Thermodynamics | 21 | `antoine`, `co2Z`, `compressed`, `critical`, `cubicEOS` |
+| Heat Transfer | 45 | `air`, `ammonia`, `annular`, `blackbody`, `boiling` |
+| Fluid Mechanics | 20 | `bwg`, `drag`, `dragShapes`, `ethanol`, `fanno` |
+| Mass Transfer | 27 | `bedSh`, `chapman`, `collision`, `diffusion`, `fuller` |
+| Material & Energy Balances | 17 | `combustion`, `dryingAir`, `gasConstant`, `heatSolution`, `humid` |
+| Unit Operations | 21 | `acetoneChloroformVLE`, `acetoneVLE`, `activityModels`, `depriester`, `ergun` |
+| Reaction Engineering | 11 | `catalystCriteria`, `dispersion`, `eqConversion`, `levenspiel`, `pellet` |
+| Process Control | 5 | `bode`, `fopdtTuning`, `laplace`, `pid`, `step` |

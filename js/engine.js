@@ -1,11 +1,120 @@
 ;(function (root) {
   if (typeof module !== 'undefined') {
-    require('../data/grids.js')
-    if (require('fs').existsSync(require('path').join(__dirname, '../data/grids_v3.js'))) require('../data/grids_v3.js')
+    require('../data/core.js')
+    require('../data/manifest.js')
     require('./models.js')
     if (require('fs').existsSync(require('path').join(__dirname, 'v3.js'))) require('./v3.js')
   }
-  function lookup(id, inputs) {
+  function ensureChunk(id) {
+    if (root.grids[id]) return true
+    if (typeof require === 'function' && root.gridManifest?.[id]?.chunk) {
+      require('../data/chunks/' + root.gridManifest[id].chunk + '.js')
+      return !!root.grids[id]
+    }
+    return false
+  }
+  function loadAllChunks() {
+    if (typeof require !== 'function' || !root.gridManifest) return
+    const loaded = new Set()
+    for (const meta of Object.values(root.gridManifest)) {
+      if (!loaded.has(meta.chunk)) {
+        require('../data/chunks/' + meta.chunk + '.js')
+        loaded.add(meta.chunk)
+      }
+    }
+  }
+  // Fritsch–Carlson monotone cubic Hermite (PCHIP) interpolation with zero overshoot.
+  function pchipSlope(xs, ys, k) {
+    const n = xs.length
+    if (k === 0) {
+      const h0 = xs[1] - xs[0],
+        h1 = xs[2] - xs[1]
+      const d0 = (ys[1] - ys[0]) / h0,
+        d1 = (ys[2] - ys[1]) / h1
+      let m = ((2 * h0 + h1) * d0 - h0 * d1) / (h0 + h1)
+      if (Math.sign(m) !== Math.sign(d0)) m = 0
+      else if (Math.sign(d0) !== Math.sign(d1) && Math.abs(m) > Math.abs(3 * d0)) m = 3 * d0
+      return m
+    }
+    if (k === n - 1) {
+      const hn = xs[n - 1] - xs[n - 2],
+        hnm1 = xs[n - 2] - xs[n - 3]
+      const dn = (ys[n - 1] - ys[n - 2]) / hn,
+        dnm1 = (ys[n - 2] - ys[n - 3]) / hnm1
+      let m = ((2 * hn + hnm1) * dn - hn * dnm1) / (hn + hnm1)
+      if (Math.sign(m) !== Math.sign(dn)) m = 0
+      else if (Math.sign(dn) !== Math.sign(dnm1) && Math.abs(m) > Math.abs(3 * dn)) m = 3 * dn
+      return m
+    }
+    const hm = xs[k] - xs[k - 1],
+      hp = xs[k + 1] - xs[k]
+    const dm = (ys[k] - ys[k - 1]) / hm,
+      dp = (ys[k + 1] - ys[k]) / hp
+    if (dm * dp <= 0) return 0
+    const w1 = 2 * hp + hm,
+      w2 = hp + 2 * hm
+    return (w1 + w2) / (w1 / dm + w2 / dp)
+  }
+  function pchip1D(xs, ys, x) {
+    const n = xs.length
+    if (!Number.isFinite(x) || x < xs[0] || x > xs[n - 1]) throw new RangeError('Outside table')
+    const i = xs.findIndex((v) => v >= x)
+    if (xs[i] === x) return ys[i]
+    if (n < 3 || !Number.isFinite(ys[i - 1]) || !Number.isFinite(ys[i])) {
+      const w = (x - xs[i - 1]) / (xs[i] - xs[i - 1])
+      return (1 - w) * ys[i - 1] + w * ys[i]
+    }
+    // Check immediate stencil needed for Fritsch–Carlson tangents on [i-1, i]
+    const lo = Math.max(0, i - 2),
+      hi = Math.min(n - 1, i + 1)
+    for (let k = lo; k <= hi; k++) {
+      if (!Number.isFinite(ys[k])) {
+        const w = (x - xs[i - 1]) / (xs[i] - xs[i - 1])
+        return (1 - w) * ys[i - 1] + w * ys[i]
+      }
+    }
+    const m0 = pchipSlope(xs, ys, i - 1)
+    const m1 = pchipSlope(xs, ys, i)
+    const h = xs[i] - xs[i - 1],
+      t = (x - xs[i - 1]) / h
+    const t2 = t * t,
+      t3 = t2 * t
+    return (
+      (2 * t3 - 3 * t2 + 1) * ys[i - 1] +
+      (t3 - 2 * t2 + t) * h * m0 +
+      (-2 * t3 + 3 * t2) * ys[i] +
+      (t3 - t2) * h * m1
+    )
+  }
+  function pchip2D(xs, ys, getVal, x, y, logX = false, logY = false) {
+    const nx = xs.length,
+      ny = ys.length
+    const ix = xs.findIndex((v) => v >= x)
+    const iy = ys.findIndex((v) => v >= y)
+    const xT = logX ? xs.map(Math.log) : xs
+    const yT = logY ? ys.map(Math.log) : ys
+    const qx = logX ? Math.log(x) : x
+    const qy = logY ? Math.log(y) : y
+    const rowLo = ix === 0 ? 0 : Math.max(0, ix - 2),
+      rowHi = ix === 0 ? 0 : Math.min(nx - 1, ix + 1)
+    const colLo = iy === 0 ? 0 : Math.max(0, iy - 2),
+      colHi = iy === 0 ? 0 : Math.min(ny - 1, iy + 1)
+    const subY = yT.slice(colLo, colHi + 1)
+    const rowVals = []
+    for (let r = rowLo; r <= rowHi; r++) {
+      const vals = []
+      for (let c = colLo; c <= colHi; c++) {
+        const v = getVal(r, c)
+        if (!Number.isFinite(v)) return null
+        vals.push(v)
+      }
+      rowVals.push(iy === 0 ? vals[0] : pchip1D(subY, vals, qy))
+    }
+    if (ix === 0) return rowVals[0]
+    return pchip1D(xT.slice(rowLo, rowHi + 1), rowVals, qx)
+  }
+  function lookup(id, inputs, options = {}) {
+    ensureChunk(id)
     const grid = root.grids[id]
     if (!grid || Object.keys(grid.axes).length !== Object.keys(inputs).length)
       throw new RangeError('Wrong inputs')
@@ -39,7 +148,63 @@
       )
       return { method: 'Direct equation', values, points, direct: true }
     }
-    return result(grid, points, inputs)
+    const base = result(grid, points, inputs)
+    if (options.mode !== 'pchip' || points.length === 1) return base
+    const axisEntries = Object.entries(grid.axes)
+    const values = { ...base.values }
+    let usedPchip = false
+    if (axisEntries.length === 1) {
+      const [k, ax] = axisEntries[0]
+      const logX = !!grid.logAxes?.includes(k)
+      const xT = logX ? ax.map(Math.log) : ax
+      const qx = logX ? Math.log(inputs[k]) : inputs[k]
+      const ix = ax.findIndex((v) => v >= inputs[k])
+      const lo = Math.max(0, ix - 2),
+        hi = Math.min(ax.length - 1, ix + 1)
+      const subX = xT.slice(lo, hi + 1)
+      grid.cols.forEach((col, j) => {
+        const subY = []
+        for (let r = lo; r <= hi; r++) subY.push(grid.rows[r][j])
+        if (subY.every(Number.isFinite)) {
+          values[col] = pchip1D(subX, subY, qx)
+          usedPchip = true
+        }
+      })
+    } else if (axisEntries.length === 2) {
+      const [[kx, xs], [ky, ys]] = axisEntries
+      const ny = ys.length
+      const logX = !!grid.logAxes?.includes(kx),
+        logY = !!grid.logAxes?.includes(ky)
+      grid.cols.forEach((col, j) => {
+        const v = pchip2D(
+          xs,
+          ys,
+          (r, c) => grid.rows[r * ny + c][j],
+          inputs[kx],
+          inputs[ky],
+          logX,
+          logY,
+        )
+        if (v !== null && Number.isFinite(v)) {
+          values[col] = v
+          usedPchip = true
+        }
+      })
+    }
+    if (grid.cols.includes('prig') && grid.cols.includes('sig') && Number.isFinite(inputs.T)) {
+      values.prig = Math.exp(values.sig / 8.31446261815324)
+      values.vrig = (inputs.T + 273.15) / 298.15 / values.prig
+    }
+    return {
+      ...base,
+      values,
+      linearValues: base.values,
+      method: usedPchip
+        ? axisEntries.length === 2
+          ? 'Bicubic (Tensor-PCHIP)'
+          : 'Monotone cubic (PCHIP)'
+        : base.method,
+    }
   }
   function bracket(axis, x, logarithmic) {
     if (!Number.isFinite(x) || x < axis[0] || x > axis.at(-1)) throw new RangeError('Outside table')
@@ -107,6 +272,7 @@
   }
   // Search each continuous interval separately. Never interpolate a root across a phase jump.
   function inverse(id, axis, output, target, fixed) {
+    ensureChunk(id)
     const g = root.grids[id],
       samples = g.axes[axis]
     if (!samples || !g.cols.includes(output) || !Number.isFinite(target) || g.categories)
@@ -468,6 +634,7 @@
     return out
   }
   function runBatch(id, rows, options = {}) {
+    ensureChunk(id)
     const grid = root.grids[id]
     if (!grid) throw Error('Unknown table: ' + id)
     if (!Array.isArray(rows) || !rows.length) throw Error('No data rows found.')
@@ -587,8 +754,206 @@
     const { headers, rows } = batchExportRows(batchResult, colMeta)
     return buildXlsx(sheetTitle, headers, rows)
   }
+  let _catalogCache = null
+  function loadCatalog() {
+    if (root.tables && root.fields && root.subjects && root.sources) {
+      return {
+        tables: root.tables,
+        fields: root.fields,
+        subjects: root.subjects,
+        sources: root.sources,
+      }
+    }
+    if (_catalogCache) return _catalogCache
+    if (typeof require === 'function' && typeof module !== 'undefined') {
+      const fs = require('fs')
+      const path = require('path')
+      const src = ['catalog.js', 'release.js']
+        .map((f) => fs.readFileSync(path.join(__dirname, f), 'utf8'))
+        .join('\n')
+      _catalogCache = new Function(
+        'grids',
+        'library',
+        'v3',
+        src + '\nreturn { tables, fields, subjects, sources }',
+      )(root.grids, root.library, root.v3)
+      return _catalogCache
+    }
+    return null
+  }
+  function makePermalink(id, inputs) {
+    const base = 'https://ramtin-mirabedini.github.io/ChemTables/'
+    const params = [`t=${encodeURIComponent(id)}`]
+    for (const [k, v] of Object.entries(inputs)) {
+      const val = typeof v === 'number' && Number.isFinite(v) ? Number(v.toPrecision(10)) : v
+      params.push(`${encodeURIComponent(k)}=${encodeURIComponent(String(val))}`)
+    }
+    return `${base}?${params.join('&')}`
+  }
+  function search(query, options = {}) {
+    const cat = loadCatalog()
+    if (!cat) return []
+    const q = String(query || '')
+      .trim()
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+    const tokens = q ? q.split(/\s+/).filter(Boolean) : []
+    const subjectFilter = options.subject ? String(options.subject).toLowerCase() : ''
+    const limit = Number.isInteger(options.limit) && options.limit > 0 ? options.limit : 10
+    const matches = []
+    for (const t of Object.values(cat.tables)) {
+      if (t.hidden) continue
+      const subj = cat.subjects[t.group]?.[0] || ''
+      if (subjectFilter && !subj.toLowerCase().includes(subjectFilter)) continue
+      const g = root.grids[t.id]
+      const m = root.gridManifest?.[t.id]
+      const cols = g?.cols || m?.cols || []
+      const hay = [
+        t.id,
+        t.title,
+        t.description,
+        t.note || '',
+        subj,
+        ...cols.flatMap((c) => cat.fields[c] || []),
+        ...(g?.categories || []),
+      ]
+        .join(' ')
+        .toLowerCase()
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+      if (tokens.every((tok) => hay.includes(tok))) {
+        const titleHit = q && t.title.toLowerCase().includes(q) ? 2 : t.id.toLowerCase() === q ? 3 : 0
+        matches.push({
+          score: titleHit,
+          item: {
+            id: t.id,
+            title: t.title,
+            subject: subj,
+            mode: g?.evaluate ? 'direct' : g?.categories ? 'category' : 'grid',
+            chunk: m?.chunk || (g?.evaluate ? null : 'core'),
+            description: t.description,
+            refs: (t.refs || []).map((r) => cat.sources[r]?.[0]).filter(Boolean),
+          },
+        })
+      }
+    }
+    matches.sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title))
+    return matches.slice(0, limit).map((x) => x.item)
+  }
+  function validate(id, inputs = {}, options = {}) {
+    ensureChunk(id)
+    const grid = root.grids[id]
+    const cat = loadCatalog()
+    const errors = []
+    const warnings = []
+    const normalizedInputs = {}
+    if (!grid) return { ok: false, errors: [`Unknown table "${id}".`], warnings, normalizedInputs }
+    const axes = Object.keys(grid.axes)
+    const unitMap = options.unitMap || {}
+    for (const k of axes) {
+      if (!Object.hasOwn(inputs, k)) {
+        errors.push(`Missing required input "${k}".`)
+        continue
+      }
+      if (grid.categories) {
+        const raw = inputs[k]
+        let idx = -1
+        if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw < grid.categories.length) {
+          idx = raw
+        } else {
+          const s = String(raw).trim().toLowerCase()
+          idx = grid.categories.findIndex((c) => c.toLowerCase() === s)
+        }
+        if (idx === -1) errors.push(`Invalid category "${raw}" for "${k}".`)
+        else normalizedInputs[k] = idx
+      } else {
+        let val = typeof inputs[k] === 'number' ? inputs[k] : parseNumber(inputs[k])
+        if (!Number.isFinite(val)) {
+          errors.push(`Input "${k}" must be a finite number.`)
+          continue
+        }
+        const baseUnit = cat?.fields?.[k]?.[2]
+        if (unitMap[k] && baseUnit && baseUnit !== '–' && unitMap[k] !== baseUnit) {
+          try {
+            val = convert(val, unitMap[k], baseUnit)
+          } catch {
+            errors.push(`Cannot convert "${k}" from "${unitMap[k]}" to "${baseUnit}".`)
+            continue
+          }
+        }
+        const ax = grid.axes[k]
+        const nearest = ax.find((v) => Math.abs(val - v) < 1e-12 * Math.max(1, Math.abs(v)))
+        if (nearest !== undefined) val = nearest
+        if (val < ax[0] || val > ax.at(-1)) {
+          errors.push(`Input "${k}" = ${val} is outside valid bounds [${ax[0]}, ${ax.at(-1)}].`)
+          continue
+        }
+        normalizedInputs[k] = val
+      }
+    }
+    const extra = Object.keys(inputs).filter((k) => !axes.includes(k))
+    if (extra.length) warnings.push(`Ignored unexpected input(s): ${extra.join(', ')}.`)
+    return { ok: errors.length === 0, errors, warnings, normalizedInputs }
+  }
+  function compute(id, inputs, options = {}) {
+    const check = validate(id, inputs, options)
+    if (!check.ok) throw new RangeError(check.errors.join(' '))
+    const cat = loadCatalog()
+    const baseId = !cat?.tables?.[id] && id.endsWith('P') && cat?.tables?.[id.slice(0, -1)] ? id.slice(0, -1) : id
+    const t = cat?.tables?.[baseId]
+    const res = lookup(id, check.normalizedInputs, { mode: options.mode || 'linear' })
+    const grid = root.grids[id]
+    const units = Object.fromEntries(grid.cols.map((c) => [c, cat?.fields?.[c]?.[2] || '–']))
+    const citation = t ? (t.refs || []).map((r) => cat.sources[r]?.[0]).filter(Boolean) : []
+    const warnings = [...check.warnings]
+    if (grid.cols.some((c) => res.values[c] === null)) {
+      warnings.push('One or more outputs are undefined or outside correlation bounds at this state.')
+    }
+    return {
+      id,
+      title: t?.title || id,
+      subject: t ? cat.subjects[t.group]?.[0] || '' : '',
+      method: res.method,
+      inputs: check.normalizedInputs,
+      values: res.values,
+      units,
+      bounds_status: warnings.length ? 'warning' : 'ok',
+      warnings,
+      citation,
+      permalink: makePermalink(baseId, check.normalizedInputs),
+    }
+  }
+  function inverseQuery(id, axis, output, target, fixed = {}) {
+    ensureChunk(id)
+    const cat = loadCatalog()
+    const baseId = !cat?.tables?.[id] && id.endsWith('P') && cat?.tables?.[id.slice(0, -1)] ? id.slice(0, -1) : id
+    const t = cat?.tables?.[baseId]
+    const solutions = inverse(id, axis, output, target, fixed)
+    const permalinkInputs = solutions.length ? { ...fixed, [axis]: solutions[0] } : fixed
+    return {
+      id,
+      axis,
+      output,
+      target,
+      fixed,
+      solutions,
+      unit: cat?.fields?.[axis]?.[2] || '–',
+      citation: t ? (t.refs || []).map((r) => cat.sources[r]?.[0]).filter(Boolean) : [],
+      permalink: makePermalink(baseId, permalinkInputs),
+    }
+  }
   root.chem = {
     lookup,
+    lookupPchip: (id, inputs) => lookup(id, inputs, { mode: 'pchip' }),
+    pchip1D,
+    pchip2D,
+    ensureChunk,
+    loadAllChunks,
+    search,
+    validate,
+    compute,
+    inverseQuery,
     inverse,
     convert,
     unitFromHeader,

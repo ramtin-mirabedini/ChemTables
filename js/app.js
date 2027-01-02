@@ -207,11 +207,44 @@ function closeSubject() {
   $('#subjectTools').innerHTML = ''
   document.body.classList.remove('subject-page')
 }
+const chunkPromises = new Map()
+let selectToken = 0
+function ensureGrid(id) {
+  if (grids[id]) return Promise.resolve(true)
+  const chunk = globalThis.gridManifest?.[id]?.chunk
+  if (!chunk) return Promise.resolve(false)
+  if (!chunkPromises.has(chunk)) {
+    chunkPromises.set(
+      chunk,
+      new Promise((resolve, reject) => {
+        const s = document.createElement('script')
+        s.src = `data/chunks/${chunk}.js`
+        s.onload = () => resolve(true)
+        s.onerror = () => {
+          chunkPromises.delete(chunk)
+          reject(Error('Could not load data chunk: ' + chunk))
+        }
+        document.head.append(s)
+      }),
+    )
+  }
+  return chunkPromises.get(chunk)
+}
 function selectTable(id, values = null, byPressure = false, showTab = 'results') {
+  const token = ++selectToken
+  const targetKey = id + (isSat(id) && byPressure ? 'P' : '')
+  if (!grids[targetKey]) {
+    notify('Loading data...')
+    return ensureGrid(targetKey)
+      .then(() => {
+        if (token === selectToken) selectTable(id, values, byPressure, showTab)
+      })
+      .catch((err) => notify(err.message))
+  }
   closeHome()
   closeSubject()
   current = tables[id]
-  key = id + (isSat(id) && byPressure ? 'P' : '')
+  key = targetKey
   grid = grids[key]
   $('#inverse').hidden = !!grid.categories
   $('[data-tab=chart]').hidden = !!grid.categories
@@ -678,8 +711,8 @@ $('#search').onclick = () => {
           t.description,
           t.note,
           ...subjects[t.group],
-          ...grids[t.id].cols.flatMap((c) => fields[c]),
-          ...(grids[t.id].categories || []),
+          ...(grids[t.id]?.cols || globalThis.gridManifest?.[t.id]?.cols || []).flatMap((c) => fields[c] || []),
+          ...(grids[t.id]?.categories || []),
           t.id === 'friction' ? 'roughness colebrook reynolds' : t.id === 'humid' ? 'humidity' : '',
         ].join(' '),
       )
@@ -1271,8 +1304,13 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   const id = qs.get('t')
   if (id && tables[id]) {
     const byP = qs.get('p') === '1'
-    const targetGrid = grids[id + (isSat(id) && byP ? 'P' : '')]
-    if (targetGrid) {
+    const targetKey = id + (isSat(id) && byP ? 'P' : '')
+    const open = () => {
+      const targetGrid = grids[targetKey]
+      if (!targetGrid) {
+        showHome()
+        return
+      }
       const parsed = {}
       let ok = true
       for (const k of Object.keys(targetGrid.axes)) {
@@ -1284,8 +1322,10 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
         parsed[k] = val
       }
       selectTable(id, ok ? parsed : null, byP)
-      return
     }
+    if (grids[targetKey]) open()
+    else ensureGrid(targetKey).then(open).catch(() => showHome())
+    return
   }
   showHome()
 })()
