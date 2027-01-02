@@ -1,0 +1,1 @@
+{"id":"nrtl","title":"NRTL Parameters","kind":"categorical","url":"https://ramtin-mirabedini.github.io/ChemTables/?t=nrtl","source":"ChemSep parameters · Thermo NRTL","cols":[["b12","b₁₂","K"],["b21","b₂₁","K"],["nonrandom","α","–"]],"rows":{"Acetone / Water":[409.6929,666.7542,0.5663],"Ethanol / Water":[-29.16665,624.8676,0.2937],"Methanol / Water":[-95.13209,398.9535,0.2999]}}

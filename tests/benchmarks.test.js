@@ -242,8 +242,46 @@ test('benchmarks (5/5): Headless Engine API, llms.txt & api/catalog.min.json', (
   const catBuf = fs.readFileSync(catPath)
   assert.ok(Buffer.byteLength(llms, 'utf8') < 8192, 'llms.txt too large')
   assert.ok(llms.includes('IAPWS-IF97') && llms.includes('api/catalog.min.json'))
+  assert.ok(llms.includes('api/ref/index.json') && llms.includes('api/ref/steam-sat.json'))
   assert.ok(catBuf.length < 51200, 'api/catalog.min.json too large')
   const catJson = JSON.parse(catBuf.toString('utf8'))
   assert.equal(catJson.tool_count, 167)
   assert.equal(catJson.tools.length, 167)
+
+  // Static zero-account reference JSON exports (api/ref/*.json)
+  const refDir = path.join(ROOT, 'api', 'ref')
+  const refIndex = JSON.parse(fs.readFileSync(path.join(refDir, 'index.json'), 'utf8'))
+  assert.equal(refIndex.count, 28)
+  assert.equal(refIndex.files.length, 28)
+  for (const entry of refIndex.files) {
+    const fileBuf = fs.readFileSync(path.join(refDir, entry.file))
+    assert.equal(fileBuf.length, entry.bytes, `${entry.file} byte mismatch`)
+    assert.ok(fileBuf.length < 20480, `${entry.file} exceeds 20 KB (${fileBuf.length} bytes)`)
+    JSON.parse(fileBuf.toString('utf8'))
+  }
+
+  const critRef = JSON.parse(fs.readFileSync(path.join(refDir, 'critical.json'), 'utf8'))
+  assert.equal(Object.keys(critRef.rows).length, 131)
+  absClose(critRef.rows.Water[0], 647.096, 1e-3)
+
+  const antRef = JSON.parse(fs.readFileSync(path.join(refDir, 'antoine.json'), 'utf8'))
+  assert.equal(Object.keys(antRef.rows).length, 82)
+
+  const steamRef = JSON.parse(fs.readFileSync(path.join(refDir, 'steam-sat.json'), 'utf8'))
+  const sTCols = steamRef.by_T.cols.map((c) => c[0])
+  const sRow100 = steamRef.by_T.rows.find((r) => r[0] === 100)
+  assert.ok(sRow100, 'missing T=100 row in steam-sat.json')
+  absClose(sRow100[sTCols.indexOf('P')], 101.42, 0.1)
+  absClose(sRow100[sTCols.indexOf('hg')], 2675.6, 0.5)
+  const sP101 = steamRef.by_P.rows.find((r) => r[0] === 101.325)
+  assert.ok(sP101, 'missing P=101.325 row in steam-sat.json')
+  absClose(sP101[steamRef.by_P.cols.map((c) => c[0]).indexOf('T')], 99.974, 0.05)
+
+  const vleRef = JSON.parse(fs.readFileSync(path.join(refDir, 'vle-binaries.json'), 'utf8'))
+  const ethRows = vleRef.systems.ethanolVLE.rows
+  assert.equal(ethRows.length, 21)
+  absClose(ethRows[0][1], 100, 0.1)
+  absClose(ethRows[ethRows.length - 1][1], 78.3, 0.2)
+  const ac35 = vleRef.systems.acetoneChloroformVLE.rows.find((r) => r[0] === 35)
+  assert.ok(ac35 && ac35[1] > 64.3, `expected Acetone-Chloroform peak > 64.3 C at x=35, got ${ac35?.[1]}`)
 })

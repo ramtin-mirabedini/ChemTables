@@ -16,6 +16,22 @@ Instead of scraping HTML or loading large data chunks, inspect the compact index
 - [data/core.js](https://ramtin-mirabedini.github.io/ChemTables/data/core.js): Categorical reference catalogs (131 critical points, 82 Antoine/Poling Cp sets, ChemSep NRTL, pipe schedules, packings) plus small cross-referenced tables.
 - [docs/VALIDATION.md](https://ramtin-mirabedini.github.io/ChemTables/docs/VALIDATION.md): Verification benchmarks and off-grid interpolation checks.
 
+## Direct Static JSON Reference Tables (Web Chatbots · Zero-Account)
+
+Web-only chatbots can fetch a single compact static JSON file directly (`0.4–8.6 KB` each) instead of reading the app or multi-MB chunks:
+
+- [api/ref/index.json](https://ramtin-mirabedini.github.io/ChemTables/api/ref/index.json): Directory of all 28 static reference JSON tables (74.8 KB total).
+- [api/ref/steam-sat.json](https://ramtin-mirabedini.github.io/ChemTables/api/ref/steam-sat.json) (6.6 KB): Saturated water & steam by `T` and `P` (IAPWS-IF97).
+- [api/ref/critical.json](https://ramtin-mirabedini.github.io/ChemTables/api/ref/critical.json) (8.6 KB): Critical properties for 131 species.
+- [api/ref/antoine.json](https://ramtin-mirabedini.github.io/ChemTables/api/ref/antoine.json) (4.2 KB): Antoine vapor-pressure constants for 82 species.
+- [api/ref/poling.json](https://ramtin-mirabedini.github.io/ChemTables/api/ref/poling.json) (5.7 KB): Ideal-gas `Cp/R` polynomials for 82 species.
+- [api/ref/water-liquid.json](https://ramtin-mirabedini.github.io/ChemTables/api/ref/water-liquid.json) (2.0 KB): Liquid water thermophysical properties (1–99 °C).
+- [api/ref/air.json](https://ramtin-mirabedini.github.io/ChemTables/api/ref/air.json) (2.2 KB): Dry air properties (−50 to 500 °C).
+- [api/ref/r134a-sat.json](https://ramtin-mirabedini.github.io/ChemTables/api/ref/r134a-sat.json) (3.5 KB): Saturated R134a properties (−50 to 95 °C).
+- [api/ref/vle-binaries.json](https://ramtin-mirabedini.github.io/ChemTables/api/ref/vle-binaries.json) (4.0 KB): Binary VLE & activity coefficients (4 systems, 101.325 kPa).
+- [api/ref/rohsenow.json](https://ramtin-mirabedini.github.io/ChemTables/api/ref/rohsenow.json) (0.9 KB): Rohsenow pool-boiling `Csf` & `n` constants.
+- [api/ref/packing.json](https://ramtin-mirabedini.github.io/ChemTables/api/ref/packing.json) (1.4 KB): Random & structured tower packing factors.
+
 ## Headless Node Engine (Zero DOM, Near-Zero Tokens)
 
 If running locally inside the repository, invoke `js/engine.js` directly instead of reading raw data files:
